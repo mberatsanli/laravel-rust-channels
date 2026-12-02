@@ -18,3 +18,25 @@ pub use self::message::{
 };
 pub use self::provider::FcmServiceProvider;
 pub use self::route::Route;
+
+/// The guides in `docs/`, whose examples compile and run as doctests.
+#[cfg(doctest)]
+mod guides {
+    #[doc = include_str!("../docs/installation.md")]
+    struct Installation;
+
+    #[doc = include_str!("../docs/sending.md")]
+    struct Sending;
+
+    #[doc = include_str!("../docs/platforms.md")]
+    struct Platforms;
+
+    #[doc = include_str!("../docs/routing.md")]
+    struct Routing;
+
+    #[doc = include_str!("../docs/errors.md")]
+    struct Errors;
+
+    #[doc = include_str!("../docs/testing.md")]
+    struct Testing;
+}

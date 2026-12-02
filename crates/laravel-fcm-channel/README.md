@@ -26,25 +26,16 @@ Application::configure().with_providers(|providers| {
 });
 ```
 
-## Configuration
+Then download a service account key from the Firebase console (*Project settings*, *Service accounts*) and set `FCM_CREDENTIALS` to its path. Without it, the channel uses Google's application default credentials.
 
-| Variable | Means | Default |
-| --- | --- | --- |
-| `FCM_CREDENTIALS` | The path to a service account's JSON key file | Google's application default credentials |
-| `FCM_PROJECT_ID` | The Firebase project to send through | The credentials' project |
-| `FCM_API_URL` | The FCM API's base URL | `https://fcm.googleapis.com` |
-
-Download the key file from the Firebase console under *Project settings → Service accounts*. Without `FCM_CREDENTIALS`, `gcp_auth` looks for `GOOGLE_APPLICATION_CREDENTIALS`, gcloud's credentials, or the metadata server on Google Cloud.
-
-## Sending
+## Example
 
 A notifiable returns the device, topic, or condition it receives messages at, and a notification builds the message with a `#[via(Fcm)]` method:
 
 ```rust
 use laravel::notification;
 use laravel::notification::Receives;
-use laravel_fcm_channel::{AndroidConfig, ApnsConfig, Fcm, FcmMessage, Route, WebpushConfig};
-use serde_json::json;
+use laravel_fcm_channel::{AndroidConfig, Fcm, FcmMessage, Route};
 
 pub struct Device {
     pub fcm_token: Option<String>,
@@ -66,45 +57,30 @@ impl InvoicePaid {
     fn fcm(&self, _device: &Device) -> FcmMessage {
         FcmMessage::notification("Invoice paid", format!("Invoice #{} is paid.", self.invoice_id))
             .data("invoice_id", self.invoice_id.to_string())
-            .android(AndroidConfig::new().high_priority().channel_id("billing").ttl(3600))
-            .apns(ApnsConfig::new().payload(json!({ "aps": { "sound": "default" } })))
-            .webpush(WebpushConfig::new().link(format!("https://example.com/invoices/{}", self.invoice_id)))
+            .android(AndroidConfig::new().high_priority().channel_id("billing"))
     }
 }
 ```
 
-`Route::topic("invoices")` and `Route::condition("'a' in topics && 'b' in topics")` reach many devices. `FcmMessage::new()` starts a data-only message that the app handles without displaying anything.
+Before anything is sent, the channel rejects messages FCM would refuse, such as reserved data keys or a payload over 4,096 bytes, with [`FcmError::InvalidMessage`]. When FCM refuses a message with a `4xx`, such as `404` for a stale registration token, a queued delivery fails for good instead of retrying.
 
-Before anything is sent, the channel rejects an empty message, reserved data keys (`from`, `notification`, `message_type`, and keys starting with `google` or `gcm`), payloads over 4,096 bytes, Android colors outside `#rrggbb`, and web push links that aren't HTTPS, with [`FcmError::InvalidMessage`]. When FCM refuses a message with a `4xx`, such as for a stale registration token, a queued delivery fails for good instead of retrying.
+## Documentation
 
-## Testing
+The guides cover every option, error, and limit. They ship inside the crate, in its `docs/` directory, so the copy in your Cargo registry matches the version in your `Cargo.lock`.
 
-The framework's notification fake records the message instead of sending it:
+- [Installation and Configuration](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-fcm-channel/docs/installation.md): variables, service account credentials, and the project.
+- [Writing Messages](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-fcm-channel/docs/sending.md): notification and data messages, every option, and the limits.
+- [Platform Options](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-fcm-channel/docs/platforms.md): Android, Apple, and web push options.
+- [Routing Notifications](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-fcm-channel/docs/routing.md): device tokens, topics, and conditions.
+- [Failures and Errors](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-fcm-channel/docs/errors.md): each error, FCM's refusals, stale tokens, and queued retries.
+- [Testing](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-fcm-channel/docs/testing.md): the notification fake.
 
-```rust
-# use laravel::notification;
-# use laravel::notification::Receives;
-# use laravel_fcm_channel::{Fcm, FcmMessage, Route};
-# pub struct Device { pub fcm_token: Option<String> }
-# impl Receives<Fcm> for Device {
-#     fn route(&self) -> Option<Route> { self.fcm_token.clone().map(Route::token) }
-# }
-# pub struct InvoicePaid { pub invoice_id: i64 }
-# #[notification]
-# impl InvoicePaid {
-#     #[via(Fcm)]
-#     fn fcm(&self, _device: &Device) -> FcmMessage { FcmMessage::new().data("invoice_id", "42") }
-# }
-async fn paying_an_invoice_notifies_the_device(device: &Device) -> laravel::Result<()> {
-    let notifications = notification::fake();
+## Agent skill
 
-    notification::to(device).send(InvoicePaid { invoice_id: 42 }).await?;
+The crate also ships an [Agent Skill](https://agentskills.io) that points coding agents at the guides for your installed version and lists the rules they most often get wrong. Install it into your application with:
 
-    notifications.assert_sent_to_where::<InvoicePaid>(device, |sent| {
-        sent.message::<Fcm>().is_some_and(|message| message.data["invoice_id"] == "42")
-    });
-    Ok(())
-}
+```shell
+npx skills add sanlilab/laravel-rust-channels --skill laravel-fcm-channel
 ```
 
 ## License
