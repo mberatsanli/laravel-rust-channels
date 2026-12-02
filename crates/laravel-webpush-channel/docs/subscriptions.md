@@ -108,7 +108,7 @@ pub async fn store(request: Request) -> laravel::Result<StatusCode> {
 
 Store one row per endpoint, with a unique index on the endpoint, and replace the row when the same endpoint arrives again. A user who subscribes in two browsers has two rows; [One user, many browsers](routing.md#one-user-many-browsers) shows how to notify all of them.
 
-The endpoint comes from the browser, and your server posts to it for every message. Accept only `https://` endpoints, as the handler above does. Push services always use HTTPS, and refusing anything else keeps a user from pointing your server at a host on your own network. The channel itself refuses endpoints that aren't `http` or `https` URLs, with `WebPushError::Encryption`.
+The endpoint comes from the browser, and your server posts to it for every message, so a user can make your server send requests to any URL they submit. Accept only `https://` endpoints, as the handler above does; push services always use HTTPS. When your servers can reach internal services, also check the endpoint's host against the push services you support, such as `fcm.googleapis.com` (Chrome), `updates.push.services.mozilla.com` (Firefox), `web.push.apple.com` (Safari), and hosts ending in `.notify.windows.com` (Edge). The channel itself only checks that the endpoint is a URL with a host; it fails with `WebPushError::Encryption` when it isn't.
 
 <a name="the-service-worker"></a>
 ## The service worker

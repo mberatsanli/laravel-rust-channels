@@ -56,7 +56,7 @@ A [route](routing.md#sending-as-another-bot) can carry a token of its own, which
 
 The bot token is a secret. The `Debug` output of `TelegramConfig`, of a `Route`, and of the `BotToken` type prints `[redacted]` instead of the token, and errors don't contain it.
 
-The channel reads the configuration the first time it sends, not at boot. A `TELEGRAM_API_URL` that isn't a URL fails that send with `TelegramError::InvalidApiUrl`.
+The channel builds its client the first time it sends, not at boot, so a `TELEGRAM_API_URL` that isn't a URL fails the first send with `TelegramError::InvalidApiUrl`.
 
 <a name="creating-a-bot"></a>
 ### Creating a bot

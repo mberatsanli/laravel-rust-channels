@@ -32,6 +32,6 @@ Notifications themselves are the framework's: read its `notifications.md` (Packa
 - A notifiable implements `Receives<WebPush>` and returns `Option<Subscription>`. `None` skips the channel. A user with several browsers needs one notifiable per subscription, such as a `PushSubscription` model.
 - Build messages with `WebPushMessage::new(title)` and its builder methods. Keep the payload under 3,993 bytes: put IDs in `data`, not whole records.
 - Never log, print, or `{:?}`-format a subscription's endpoint or keys, its stored JSON, or the VAPID private key. Never send the private key to the browser.
-- Accept only `https://` endpoints from the browser, and keep one row per endpoint.
+- Accept only `https://` endpoints on known push service hosts from the browser, and keep one row per endpoint.
 - When a send fails with `WebPushError::SubscriptionGone`, delete that subscription. A queued send retries it and can't tell you which one failed, so send with `send`, one subscription at a time, from your own job.
 - Test with `notification::fake()` and `sent.message::<WebPush>()`. Use `client::fake()` to fake the push service. Tests never call a real push service.
