@@ -18,7 +18,20 @@ Every crate builds on popular, maintained Rust crates instead of reimplementing 
 | [`laravel-fcm-channel`](crates/laravel-fcm-channel) | Android, iOS, and web apps through Firebase Cloud Messaging (HTTP v1) | [`gcp_auth`](https://crates.io/crates/gcp_auth) 0.12.7, plus the framework's HTTP client | 20.17M |
 | [`laravel-webpush-channel`](crates/laravel-webpush-channel) | Browsers, with Web Push and VAPID | [`p256`](https://crates.io/crates/p256) 0.14.0 + [`aes-gcm`](https://crates.io/crates/aes-gcm) 0.11.1 + [`hkdf`](https://crates.io/crates/hkdf) 0.13.0 + [`sha2`](https://crates.io/crates/sha2) 0.11.3, plus the framework's HTTP client | 262.38M / 236.36M / 386.44M / 1,345.50M |
 
-Each crate's README covers installation, configuration, and an example notification.
+Each crate's README covers installation and an example notification, and links the crate's guides. The guides live in the crate's `docs/` directory and ship in the published package, so an application can read the guides that match the version in its `Cargo.lock`, offline.
+
+## Agent skills
+
+Each crate also ships an [Agent Skill](https://agentskills.io) for coding agents that work in an application using it. The skill points the agent at the installed crate's guides and lists the rules agents most often get wrong. Install the skills for the channels you use:
+
+```shell
+npx skills add sanlilab/laravel-rust-channels --skill laravel-telegram-channel
+npx skills add sanlilab/laravel-rust-channels --skill laravel-discord-channel
+npx skills add sanlilab/laravel-rust-channels --skill laravel-fcm-channel
+npx skills add sanlilab/laravel-rust-channels --skill laravel-webpush-channel
+```
+
+The skills live in `crates/<crate>/skills/<crate>/`, and `skills.sh.json` points the CLI there.
 
 ## Install one channel
 
@@ -90,7 +103,7 @@ Every gate runs with one command from the workspace root: format, Clippy with wa
 sh .agents/skills/rust-crate-packaging/scripts/check.sh
 ```
 
-The tests run each channel against a local [`wiremock`](https://crates.io/crates/wiremock) server, assert the exact request it sends, and cover every error the channel can return. They make no network calls. Each crate's README is its crate documentation, so its examples compile as doctests.
+The tests run each channel against a local [`wiremock`](https://crates.io/crates/wiremock) server, assert the exact request it sends, and cover every error the channel can return. They make no network calls. Each crate's README is its crate documentation, and `lib.rs` includes each guide in `docs/` under `cfg(doctest)`, so the examples in both compile as doctests.
 
 Dependency requirements are ranges whose lower bound is the version the tests ran against; the exact versions are in the committed `Cargo.lock`. `.cargo/config.toml` keeps the resolver away from releases younger than two weeks.
 

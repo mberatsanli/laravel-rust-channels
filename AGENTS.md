@@ -42,6 +42,7 @@ The Rust skills are maintained in one place and synced here. Do not edit them in
 - Secrets: bot tokens, API keys and webhook URLs never reach logs, error messages or `Debug` output. A provider URL with the token in its path is a secret.
 - Each crate wraps a popular client crate instead of reimplementing the provider API, and keeps that crate's types out of its own public signatures.
 - Comments only for a non-obvious *why*.
+- Each crate ships its guides in `docs/` and an agent skill in `skills/<crate>/`, both listed in its `include`. A change to a public item, a limit, an error, or a variable changes the guide that documents it in the same commit. `lib.rs` includes every guide under `cfg(doctest)`, so the guides' Rust blocks must compile; tag other blocks `shell`, `json`, or `js`.
 
 ## Tests
 
