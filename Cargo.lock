@@ -2210,6 +2210,7 @@ version = "0.1.0"
 dependencies = [
  "gcp_auth",
  "laravel-rust",
+ "openssl",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

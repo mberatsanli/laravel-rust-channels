@@ -7,6 +7,7 @@
 
 use std::assert_matches;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use laravel::Application;
 use laravel::notification;
@@ -40,13 +41,19 @@ impl Push {
     }
 }
 
+/// The service account's RSA key, made per run so no private key is committed.
+static PRIVATE_KEY: LazyLock<String> = LazyLock::new(|| {
+    let key = openssl::pkey::PKey::from_rsa(openssl::rsa::Rsa::generate(2048).unwrap()).unwrap();
+    String::from_utf8(key.private_key_to_pem_pkcs8().unwrap()).unwrap()
+});
+
 /// A service account key file whose token endpoint is the mock server.
 fn credentials(server: &MockServer, project_id: Option<&str>) -> PathBuf {
     let path = std::env::temp_dir().join(format!("laravel-fcm-channel-{}.json", server.address().port()));
     let mut credentials = json!({
         "type": "service_account",
         "private_key_id": "test",
-        "private_key": include_str!("fixtures/test-only-service-account.pem"),
+        "private_key": *PRIVATE_KEY,
         "client_email": "notifications@acme.iam.gserviceaccount.com",
         "client_id": "1",
         "token_uri": format!("{}/token", server.uri()),
