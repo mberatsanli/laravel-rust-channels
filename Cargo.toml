@@ -8,29 +8,69 @@ edition = "2024"
 rust-version = "1.99"
 license = "MIT"
 repository = "https://github.com/mberatsanli/laravel-rust-channels"
-homepage = "https://github.com/mberatsanli/laravel-rust-channels"
 
 [workspace.dependencies]
-laravel-rust = { version = "=0.1.4", default-features = false }
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
-thiserror = "=2.0.21"
-teloxide-core = { version = "=0.13.0", default-features = false, features = ["rustls"] }
-twilight-http = "=0.18.0"
-twilight-model = "=0.18.0"
-gcp_auth = "=0.12.7"
-web-push = { version = "=0.11.0", default-features = false }
-wiremock = "=0.6.5"
-ece = "=2.4.2"
-base64 = "=0.23.1"
-tokio = { version = "=1.54.1", default-features = false, features = ["macros", "rt"] }
+laravel-rust = { version = "0.1.4", default-features = false }
+serde = { version = "1.0.229", default-features = false, features = ["std", "derive"] }
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+thiserror = { version = "2.0.21", default-features = false, features = ["std"] }
+teloxide-core = { version = "0.13.0", default-features = false, features = ["rustls"] }
+twilight-http = { version = "0.18.0", default-features = false, features = ["rustls-platform-verifier"] }
+twilight-model = { version = "0.18.0", default-features = false }
+gcp_auth = { version = "0.12.7", default-features = false, features = ["ring"] }
+web-push = { version = "0.11.0", default-features = false }
+wiremock = "0.6.5"
+ece = "2.4.2"
+base64 = { version = "0.23.1", default-features = false, features = ["std"] }
+tokio = { version = "1.54.1", default-features = false, features = ["macros", "rt"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+unnameable_types = "warn"
+unused_lifetimes = "warn"
+redundant_lifetimes = "warn"
+redundant_imports = "warn"
+unused_qualifications = "warn"
+trivial_numeric_casts = "warn"
+ambiguous_negative_literals = "warn"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
-unwrap_used = "deny"
-# Builder methods already carry `#[must_use]`; marking every getter adds noise without catching bugs.
+cargo = { level = "warn", priority = -1 }
+# Duplicate transitive versions are decided by dependencies, not by this workspace.
+multiple_crate_versions = "allow"
+# `#[must_use]` is placed by hand on builders and on values whose drop is a bug.
 must_use_candidate = "allow"
+
+# A library does not panic on input, print, or ship leftovers.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+
+# A silenced lint is checked and explained: `#[expect(lint, reason = "...")]`.
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+
+# SemVer: whether a public enum can grow is decided on purpose.
+exhaustive_enums = "warn"
+
+# Async: futures stay `Send`, results are not dropped silently.
+future_not_send = "warn"
+let_underscore_must_use = "warn"
+
+clone_on_ref_ptr = "warn"
+if_then_some_else_none = "warn"
+map_err_ignore = "warn"
+renamed_function_params = "warn"
+str_to_string = "warn"
+too_long_first_doc_paragraph = "warn"
+unused_result_ok = "warn"
+use_self = "warn"
