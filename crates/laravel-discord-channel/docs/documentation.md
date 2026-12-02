@@ -1,0 +1,8 @@
+- ## Getting Started
+    - [Installation and Configuration](installation.md)
+- ## Sending Notifications
+    - [Writing Messages](sending.md)
+    - [Routing Notifications](routing.md)
+- ## Operations
+    - [Failures and Errors](errors.md)
+    - [Testing](testing.md)
