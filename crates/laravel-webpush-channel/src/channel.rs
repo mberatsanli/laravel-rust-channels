@@ -1,9 +1,7 @@
 use laravel::http::client;
 use laravel::notification;
-use web_push::{ContentEncoding, WebPushMessageBuilder, request_builder};
 
-use crate::provider::signer;
-use crate::{Subscription, WebPushConfig, WebPushError, WebPushMessage};
+use crate::{Subscription, WebPushConfig, WebPushError, WebPushMessage, encryption, vapid};
 
 /// The Web Push notification channel.
 ///
@@ -27,9 +25,6 @@ use crate::{Subscription, WebPushConfig, WebPushError, WebPushMessage};
 /// ```
 #[derive(Debug, Clone, Copy)]
 pub struct WebPush;
-
-/// Headers the HTTP client sets itself from the body.
-const BODY_HEADERS: [&str; 2] = ["content-length", "content-type"];
 
 #[notification::channel(name = "laravel-webpush-channel.send.v1")]
 impl WebPush {
@@ -69,7 +64,7 @@ impl WebPush {
 /// The signed, encrypted request for the subscription's push service.
 struct PushRequest {
     endpoint: String,
-    headers: Vec<(String, String)>,
+    headers: Vec<(&'static str, String)>,
     body: Vec<u8>,
 }
 
@@ -81,37 +76,31 @@ impl PushRequest {
     ) -> Result<Self, WebPushError> {
         let private_key = config.private_key.as_ref().ok_or(WebPushError::MissingPrivateKey)?;
         let subject = config.subject.as_deref().ok_or(WebPushError::MissingSubject)?;
-        let subscription = subscription.to_web_push();
-        let mut signature = signer(private_key)?.add_sub_info(&subscription);
-        signature.add_claim("sub", subject);
-        let payload = message.payload_bytes().map_err(encryption)?;
+        let signing_key = vapid::signing_key(private_key)?;
+        let authorization = vapid::authorization(
+            &signing_key,
+            &subscription.origin()?,
+            subject,
+            laravel::now().timestamp(),
+        )?;
+        let payload = message.payload_bytes().map_err(WebPushError::encryption)?;
 
-        let mut builder = WebPushMessageBuilder::new(&subscription);
-        builder.set_vapid_signature(signature.build().map_err(encryption)?);
-        builder.set_payload(ContentEncoding::Aes128Gcm, &payload);
-        builder.set_ttl(message.ttl.unwrap_or(config.ttl));
+        let mut headers = vec![
+            ("authorization", authorization),
+            ("content-encoding", "aes128gcm".to_owned()),
+            ("ttl", message.ttl.unwrap_or(config.ttl).to_string()),
+        ];
         if let Some(urgency) = message.urgency {
-            builder.set_urgency(urgency.to_web_push());
+            headers.push(("urgency", urgency.as_str().to_owned()));
         }
         if let Some(topic) = &message.topic {
-            builder.set_topic(topic.clone());
+            headers.push(("topic", topic.clone()));
         }
-        let (parts, body) =
-            request_builder::build_request::<Vec<u8>>(builder.build().map_err(encryption)?).into_parts();
 
         Ok(Self {
-            endpoint: parts.uri.to_string(),
-            headers: parts
-                .headers
-                .iter()
-                .filter(|(name, _)| !BODY_HEADERS.contains(&name.as_str()))
-                .filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned())))
-                .collect(),
-            body,
+            endpoint: subscription.endpoint().to_owned(),
+            headers,
+            body: encryption::encrypt(&payload, &subscription.receiver()?)?,
         })
     }
-}
-
-fn encryption(error: impl core::error::Error + Send + Sync + 'static) -> WebPushError {
-    WebPushError::Encryption(Box::new(error))
 }

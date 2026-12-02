@@ -7,17 +7,26 @@
 
 use std::assert_matches;
 
+use aes_gcm::Aes128Gcm;
+use aes_gcm::aead::{Aead, KeyInit};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ece::EcKeyComponents;
+use hkdf::Hkdf;
 use laravel::Application;
 use laravel::notification;
 use laravel::notification::Receives;
+use laravel::time::Timestamp;
 use laravel_webpush_channel::{
     Action, Subscription, Urgency, VapidPrivateKey, WebPush, WebPushConfig, WebPushError, WebPushMessage,
     WebPushServiceProvider,
 };
+use p256::ecdsa::signature::Verifier;
+use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
+use p256::elliptic_curve::Generate;
+use p256::elliptic_curve::sec1::ToSec1Point;
+use p256::{PublicKey, SecretKey};
 use serde_json::{Value, json};
+use sha2::Sha256;
 use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
@@ -49,16 +58,11 @@ struct Vapid {
 
 impl Vapid {
     fn generate() -> Self {
-        let (keys, _) = ece::generate_keypair_and_auth_secret().unwrap();
-        let components = keys.raw_components().unwrap();
-        // ece drops leading zero bytes, which about one key in 256 has.
-        let scalar = components.private_key();
-        let mut private_key = [0; 32];
-        private_key[32 - scalar.len()..].copy_from_slice(scalar);
+        let key = SigningKey::generate();
 
         Self {
-            private_key: URL_SAFE_NO_PAD.encode(private_key),
-            public_key: URL_SAFE_NO_PAD.encode(components.public_key()),
+            private_key: URL_SAFE_NO_PAD.encode(key.to_bytes()),
+            public_key: URL_SAFE_NO_PAD.encode(key.verifying_key().to_sec1_point(false)),
         }
     }
 }
@@ -66,21 +70,22 @@ impl Vapid {
 /// A browser's subscription at the mock server, and what the browser decrypts with.
 struct Browser {
     subscription: Subscription,
-    keys: EcKeyComponents,
+    key: SecretKey,
     auth: [u8; 16],
 }
 
 impl Browser {
     fn at(endpoint: String) -> Self {
-        let (keys, auth) = ece::generate_keypair_and_auth_secret().unwrap();
+        let key = SecretKey::generate();
+        let auth = <[u8; 16]>::generate();
 
         Self {
             subscription: Subscription::new(
                 endpoint,
-                URL_SAFE_NO_PAD.encode(keys.pub_as_raw().unwrap()),
+                URL_SAFE_NO_PAD.encode(uncompressed(&key)),
                 URL_SAFE_NO_PAD.encode(auth),
             ),
-            keys: keys.raw_components().unwrap(),
+            key,
             auth,
         }
     }
@@ -89,8 +94,65 @@ impl Browser {
         Self::at(format!("{}/push/browser-1", server.uri()))
     }
 
+    /// Decrypts the way a browser does: RFC 8188's header and record, keyed as RFC 8291 says.
     fn decrypt(&self, request: &Request) -> Value {
-        serde_json::from_slice(&ece::decrypt(&self.keys, &self.auth, &request.body).unwrap()).unwrap()
+        let header = Header::of(request);
+        assert_eq!(header.record_size, 4096);
+        assert_eq!(
+            header.sender.len(),
+            65,
+            "the key id is the sender's uncompressed public key"
+        );
+
+        let mut ikm = [0; 32];
+        self.key
+            .diffie_hellman(&PublicKey::from_sec1_bytes(header.sender).unwrap())
+            .extract::<Sha256>(Some(&self.auth))
+            .expand_multi_info(&[b"WebPush: info\0", &uncompressed(&self.key), header.sender], &mut ikm)
+            .unwrap();
+        let content = Hkdf::<Sha256>::new(Some(header.salt), &ikm);
+        let mut key = [0; 16];
+        content.expand(b"Content-Encoding: aes128gcm\0", &mut key).unwrap();
+        let mut nonce = [0; 12];
+        content.expand(b"Content-Encoding: nonce\0", &mut nonce).unwrap();
+        let mut plaintext = Aes128Gcm::new(&key.into())
+            .decrypt(&nonce.into(), header.record)
+            .unwrap();
+
+        assert_eq!(
+            plaintext.pop(),
+            Some(2),
+            "the only record ends with the last-record delimiter"
+        );
+        serde_json::from_slice(&plaintext).unwrap()
+    }
+}
+
+fn uncompressed(key: &SecretKey) -> Vec<u8> {
+    key.public_key().as_affine().to_sec1_point(false).as_bytes().to_vec()
+}
+
+/// The `aes128gcm` header of a request's body, and the record after it.
+struct Header<'a> {
+    salt: &'a [u8],
+    record_size: u32,
+    sender: &'a [u8],
+    record: &'a [u8],
+}
+
+impl<'a> Header<'a> {
+    fn of(request: &'a Request) -> Self {
+        let (salt, rest) = request.body.split_at(16);
+        let (record_size, rest) = rest.split_first_chunk().unwrap();
+        let (&[key_id_length], rest) = rest.split_first_chunk().unwrap();
+        let (sender, record) = rest.split_at(usize::from(key_id_length));
+
+        Self {
+            salt,
+            record_size: u32::from_be_bytes(*record_size),
+            sender,
+            record,
+        }
     }
 }
 
@@ -144,7 +206,7 @@ fn web_push_error(error: &laravel::Error) -> &WebPushError {
 }
 
 #[tokio::test]
-async fn sends_the_encrypted_payload_signed_with_vapid() {
+async fn sends_the_encrypted_payload_with_the_push_headers() {
     let server = MockServer::start().await;
     push_service_accepts(&server, 1).await;
     let browser = Browser::new(&server);
@@ -182,19 +244,69 @@ async fn sends_the_encrypted_payload_signed_with_vapid() {
             "data": { "url": "/invoices/42" },
         })
     );
+}
 
-    let (jwt, public_key) = header(request, "authorization")
+#[tokio::test]
+async fn signs_a_vapid_token_for_the_push_services_origin() {
+    let server = MockServer::start().await;
+    push_service_accepts(&server, 1).await;
+    let browser = Browser::new(&server);
+    let vapid = Vapid::generate();
+    let app = app(&vapid);
+    let now = Timestamp::from_second(1_800_000_000).unwrap();
+    app.travel_to(now);
+
+    send(app, &browser.subscription, WebPushMessage::new("Hi"))
+        .await
+        .unwrap();
+
+    let requests = server.received_requests().await.unwrap();
+    let (token, public_key) = header(&requests[0], "authorization")
         .and_then(|value| value.strip_prefix("vapid t="))
         .and_then(|value| value.split_once(", k="))
         .unwrap();
     assert_eq!(public_key, vapid.public_key);
-    let claims: Value =
-        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(jwt.split('.').nth(1).unwrap()).unwrap()).unwrap();
+    let [header, claims, signature] = token.split('.').collect::<Vec<_>>()[..] else {
+        panic!("a JWT has three parts: {token}");
+    };
+    assert_eq!(decode_json(header), json!({ "typ": "JWT", "alg": "ES256" }));
     assert_eq!(
-        claims["aud"], "http://127.0.0.1",
-        "web-push signs the origin without its port"
+        decode_json(claims),
+        json!({
+            "aud": format!("http://127.0.0.1:{}", server.address().port()),
+            "exp": now.as_second() + 12 * 60 * 60,
+            "sub": "mailto:ops@example.com",
+        })
     );
-    assert_eq!(claims["sub"], "mailto:ops@example.com");
+    let signature = Signature::from_slice(&URL_SAFE_NO_PAD.decode(signature).unwrap()).unwrap();
+    VerifyingKey::from_sec1_bytes(&URL_SAFE_NO_PAD.decode(public_key).unwrap())
+        .unwrap()
+        .verify(format!("{header}.{claims}").as_bytes(), &signature)
+        .unwrap();
+}
+
+fn decode_json(part: &str) -> Value {
+    serde_json::from_slice(&URL_SAFE_NO_PAD.decode(part).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn encrypts_each_message_with_a_fresh_key_and_salt() {
+    let server = MockServer::start().await;
+    push_service_accepts(&server, 2).await;
+    let browser = Browser::new(&server);
+    let vapid = Vapid::generate();
+
+    for _ in 0..2 {
+        send(app(&vapid), &browser.subscription, WebPushMessage::new("Hi"))
+            .await
+            .unwrap();
+    }
+
+    let requests = server.received_requests().await.unwrap();
+    let [first, second] = [Header::of(&requests[0]), Header::of(&requests[1])];
+    assert_ne!(first.salt, second.salt);
+    assert_ne!(first.sender, second.sender);
+    assert_eq!(browser.decrypt(&requests[1]), json!({ "title": "Hi" }));
 }
 
 #[tokio::test]
@@ -242,20 +354,22 @@ async fn queued_messages_reach_the_push_service_from_the_worker() {
 
 #[tokio::test]
 async fn a_gone_subscription_fails_with_subscription_gone() {
-    let server = MockServer::start().await;
-    push_service_answers(&server, ResponseTemplate::new(410), 1).await;
-    let browser = Browser::new(&server);
+    for gone in [404, 410] {
+        let server = MockServer::start().await;
+        push_service_answers(&server, ResponseTemplate::new(gone), 1).await;
+        let browser = Browser::new(&server);
 
-    let error = send(
-        app(&Vapid::generate()),
-        &browser.subscription,
-        WebPushMessage::new("Hi"),
-    )
-    .await
-    .unwrap_err();
+        let error = send(
+            app(&Vapid::generate()),
+            &browser.subscription,
+            WebPushMessage::new("Hi"),
+        )
+        .await
+        .unwrap_err();
 
-    assert_matches!(web_push_error(&error), WebPushError::SubscriptionGone { status: 410 });
-    assert!(!format!("{error:#} {error:?}").contains("/push/browser-1"), "{error:?}");
+        assert_matches!(web_push_error(&error), WebPushError::SubscriptionGone { status } if *status == gone);
+        assert!(!format!("{error:#} {error:?}").contains("/push/browser-1"), "{error:?}");
+    }
 }
 
 #[tokio::test]
@@ -357,21 +471,42 @@ async fn subscription_keys_of_the_wrong_length_fail_to_encrypt() {
     let server = MockServer::start().await;
     push_service_accepts(&server, 0).await;
     let endpoint = format!("{}/push/browser-1", server.uri());
-    let (keys, auth) = ece::generate_keypair_and_auth_secret().unwrap();
-    let public_key = URL_SAFE_NO_PAD.encode(keys.pub_as_raw().unwrap());
+    let browser = Browser::new(&server);
+    let public_key = URL_SAFE_NO_PAD.encode(uncompressed(&browser.key));
     let short_public_key = Subscription::new(
         endpoint.clone(),
         URL_SAFE_NO_PAD.encode([4; 64]),
-        URL_SAFE_NO_PAD.encode(auth),
+        URL_SAFE_NO_PAD.encode(browser.auth),
     );
     let short_auth = Subscription::new(endpoint, public_key, URL_SAFE_NO_PAD.encode([7; 15]));
 
-    for subscription in [short_public_key, short_auth] {
+    for (subscription, problem) in [
+        (short_public_key, "`p256dh` isn't a URL-safe base64 P-256 public key"),
+        (short_auth, "`auth` isn't 16 bytes of URL-safe base64"),
+    ] {
         let error = send(app(&Vapid::generate()), &subscription, WebPushMessage::new("Hi"))
             .await
             .unwrap_err();
 
         assert_matches!(web_push_error(&error), WebPushError::Encryption(_));
+        assert!(format!("{error:#}").contains(problem), "{error:#}");
+    }
+}
+
+#[tokio::test]
+async fn an_endpoint_that_is_not_an_http_url_fails_to_encrypt() {
+    let browser = Browser::at("https://push.example.com/push/browser-1".to_owned());
+    let keys = serde_json::to_value(&browser.subscription).unwrap()["keys"].clone();
+
+    for endpoint in ["push/browser-1", "mailto:push@example.com"] {
+        let subscription: Subscription = serde_json::from_value(json!({ "endpoint": endpoint, "keys": keys })).unwrap();
+
+        let error = send(app(&Vapid::generate()), &subscription, WebPushMessage::new("Hi"))
+            .await
+            .unwrap_err();
+
+        assert_matches!(web_push_error(&error), WebPushError::Encryption(_));
+        assert!(!format!("{error:#} {error:?}").contains("browser-1"), "{error:?}");
     }
 }
 
@@ -394,6 +529,19 @@ async fn a_private_key_that_is_not_a_key_stops_the_boot() {
     let error = app.boot().await.unwrap_err();
 
     assert_matches!(web_push_error(&error), WebPushError::InvalidPrivateKey(_));
+}
+
+#[tokio::test]
+async fn a_private_key_outside_the_curves_range_stops_the_boot() {
+    for scalar in [[0; 32], [0xff; 32]] {
+        let key = URL_SAFE_NO_PAD.encode(scalar);
+        let app = app_with(&Vapid::generate(), [("WEBPUSH_VAPID_PRIVATE_KEY", key.as_str())]);
+
+        let error = app.boot().await.unwrap_err();
+
+        assert_matches!(web_push_error(&error), WebPushError::InvalidPrivateKey(_));
+        assert!(format!("{error:#}").contains("order of the P-256 curve"), "{error:#}");
+    }
 }
 
 #[tokio::test]

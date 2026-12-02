@@ -43,7 +43,7 @@ pub enum WebPushError {
     },
 
     /// The message couldn't be encrypted or signed for the subscription, such as when its keys
-    /// are malformed.
+    /// or its endpoint are malformed.
     #[error("couldn't encrypt the web push message for the subscription")]
     Encryption(#[source] Box<dyn StdError + Send + Sync>),
 
@@ -70,4 +70,10 @@ pub enum WebPushError {
         /// Whether the request ran out of time rather than failing to connect.
         timed_out: bool,
     },
+}
+
+impl WebPushError {
+    pub(crate) fn encryption(error: impl StdError + Send + Sync + 'static) -> Self {
+        Self::Encryption(Box::new(error))
+    }
 }

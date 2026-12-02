@@ -1,6 +1,13 @@
 use std::fmt;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use p256::PublicKey;
 use serde::{Deserialize, Serialize};
+use url::Url;
+
+use crate::WebPushError;
+use crate::encryption::Receiver;
 
 /// A browser's push subscription: where to send messages and the keys to encrypt them with.
 ///
@@ -46,8 +53,35 @@ impl Subscription {
         }
     }
 
-    pub(crate) fn to_web_push(&self) -> web_push::SubscriptionInfo {
-        web_push::SubscriptionInfo::new(&self.endpoint, &self.keys.p256dh, &self.keys.auth)
+    pub(crate) fn endpoint(&self) -> &str {
+        &self.endpoint
+    }
+
+    /// The endpoint's origin, which a VAPID token names as its audience.
+    pub(crate) fn origin(&self) -> Result<String, WebPushError> {
+        let origin = Url::parse(&self.endpoint).map_err(WebPushError::encryption)?.origin();
+        if !origin.is_tuple() {
+            return Err(WebPushError::encryption(MalformedSubscription::Endpoint));
+        }
+
+        Ok(origin.unicode_serialization())
+    }
+
+    /// The keys to encrypt messages for this subscription with.
+    pub(crate) fn receiver(&self) -> Result<Receiver, WebPushError> {
+        // The decoders' errors quote bytes of the keys, so only which key is malformed is kept.
+        let public_key = URL_SAFE_NO_PAD
+            .decode(&self.keys.p256dh)
+            .ok()
+            .and_then(|key| PublicKey::from_sec1_bytes(&key).ok())
+            .ok_or_else(|| WebPushError::encryption(MalformedSubscription::P256dh))?;
+        let auth = URL_SAFE_NO_PAD
+            .decode(&self.keys.auth)
+            .ok()
+            .and_then(|auth| auth.try_into().ok())
+            .ok_or_else(|| WebPushError::encryption(MalformedSubscription::Auth))?;
+
+        Ok(Receiver { public_key, auth })
     }
 
     fn host(&self) -> &str {
@@ -65,4 +99,14 @@ impl fmt::Debug for Subscription {
             .field("host", &self.host())
             .finish_non_exhaustive()
     }
+}
+
+#[derive(Debug, thiserror::Error)]
+enum MalformedSubscription {
+    #[error("the endpoint isn't an `http` or `https` URL")]
+    Endpoint,
+    #[error("`p256dh` isn't a URL-safe base64 P-256 public key")]
+    P256dh,
+    #[error("`auth` isn't 16 bytes of URL-safe base64")]
+    Auth,
 }

@@ -290,12 +290,13 @@ impl Action {
 }
 
 impl Urgency {
-    pub(crate) fn to_web_push(self) -> web_push::Urgency {
+    /// The `Urgency` header's value (RFC 8030, section 5.3).
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
-            Self::VeryLow => web_push::Urgency::VeryLow,
-            Self::Low => web_push::Urgency::Low,
-            Self::Normal => web_push::Urgency::Normal,
-            Self::High => web_push::Urgency::High,
+            Self::VeryLow => "very-low",
+            Self::Low => "low",
+            Self::Normal => "normal",
+            Self::High => "high",
         }
     }
 }
