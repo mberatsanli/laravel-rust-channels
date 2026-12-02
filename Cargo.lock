@@ -2222,6 +2222,7 @@ dependencies = [
  "laravel-rust",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
  "tokio",
  "twilight-http",
  "twilight-model",
@@ -2236,6 +2237,7 @@ dependencies = [
  "laravel-rust",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
  "tokio",
  "wiremock",
 ]
@@ -2768,6 +2770,7 @@ dependencies = [
  "serde",
  "serde_json",
  "teloxide-core",
+ "thiserror 2.0.21",
  "tokio",
  "wiremock",
 ]

@@ -1,4 +1,8 @@
-#![expect(clippy::unwrap_used, reason = "a test should fail loudly when a fixture or request is broken")]
+//! Feature tests for the Web Push channel against a mock push service.
+#![expect(
+    clippy::unwrap_used,
+    reason = "a test should fail loudly when a fixture or request is broken"
+)]
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
