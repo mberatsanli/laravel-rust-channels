@@ -1,0 +1,28 @@
+[package]
+name = "laravel-webpush-channel"
+description = "Community notification channel for Laravel for Rust: send browser push notifications with Web Push and VAPID."
+keywords = ["laravel", "notifications", "webpush", "vapid", "push"]
+categories = ["web-programming"]
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+base64.workspace = true
+laravel-rust.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+web-push.workspace = true
+
+[dev-dependencies]
+ece.workspace = true
+tokio.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true
