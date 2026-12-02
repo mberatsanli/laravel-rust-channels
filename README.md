@@ -77,15 +77,15 @@ impl InvoicePaid {
 
 ## Development
 
+Every gate runs with one command from the workspace root: format, Clippy with warnings denied, tests on stable and on the MSRV (1.99, the same as `laravel-rust`), docs with warnings denied, and a check of each crate alone.
+
 ```shell
-cargo fmt --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
-cargo +1.99 test --workspace --all-features
-cargo doc --workspace --no-deps
+sh .agents/skills/rust-crate-packaging/scripts/check.sh
 ```
 
-The tests run each channel against a local [`wiremock`](https://crates.io/crates/wiremock) server and assert the exact request it sends. They make no network calls.
+The tests run each channel against a local [`wiremock`](https://crates.io/crates/wiremock) server, assert the exact request it sends, and cover every error the channel can return. They make no network calls. Each crate's README is its crate documentation, so its examples compile as doctests.
+
+Dependency requirements are ranges whose lower bound is the version the tests ran against; the exact versions are in the committed `Cargo.lock`. `.cargo/config.toml` keeps the resolver away from releases younger than two weeks.
 
 ## License
 
