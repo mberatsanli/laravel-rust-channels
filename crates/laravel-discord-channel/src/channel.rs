@@ -51,12 +51,9 @@ impl Discord {
 
 async fn create_message(client: &DiscordClient, channel_id: u64, message: &DiscordMessage) -> laravel::Result<()> {
     if !client.has_token {
-        return Err(laravel::Error::msg(
-            "the Discord route is a channel, but `DISCORD_BOT_TOKEN` isn't set",
-        ));
+        return Err(DiscordError::MissingBotToken.into());
     }
-    let channel_id =
-        Id::new_checked(channel_id).ok_or_else(|| laravel::Error::msg("a Discord channel ID can't be 0"))?;
+    let channel_id = Id::new_checked(channel_id).ok_or(DiscordError::InvalidChannelId)?;
     let embeds = message.twilight_embeds();
 
     let mut request = client.http.create_message(channel_id).embeds(&embeds).tts(message.tts);

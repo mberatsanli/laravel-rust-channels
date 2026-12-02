@@ -64,7 +64,7 @@ impl fmt::Debug for DiscordConfig {
 ///
 /// assert_eq!(format!("{:?}", BotToken::new("MTk4.secret")), "BotToken([redacted])");
 /// ```
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct BotToken(String);
 
 impl BotToken {
@@ -102,7 +102,7 @@ impl fmt::Debug for BotToken {
 ///
 /// assert_eq!(format!("{url:?}"), "WebhookUrl([redacted])");
 /// ```
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct WebhookUrl(String);
 

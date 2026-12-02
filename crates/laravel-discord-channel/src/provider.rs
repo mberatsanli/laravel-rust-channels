@@ -15,6 +15,7 @@ use crate::{DiscordConfig, WebhookUrl};
 ///     providers.add(DiscordServiceProvider);
 /// });
 /// ```
+#[derive(Debug, Clone, Copy, Default)]
 pub struct DiscordServiceProvider;
 
 impl ServiceProvider for DiscordServiceProvider {

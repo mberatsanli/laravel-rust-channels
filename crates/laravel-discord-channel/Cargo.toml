@@ -4,12 +4,12 @@ description = "Community notification channel for Laravel for Rust: send notific
 keywords = ["laravel", "notifications", "discord", "webhook"]
 categories = ["web-programming", "api-bindings"]
 readme = "README.md"
+include = ["src/**", "README.md", "LICENSE"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 
 [dependencies]
 laravel-rust.workspace = true

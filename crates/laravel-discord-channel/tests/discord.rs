@@ -1,13 +1,18 @@
 //! Feature tests for the Discord channel against a mock Discord API.
 #![expect(
     clippy::unwrap_used,
-    reason = "a test should fail loudly when a fixture or request is broken"
+    clippy::panic,
+    reason = "test helpers are not #[test] functions, which clippy's test allowance covers, and a broken fixture should fail loudly"
 )]
+
+use std::assert_matches;
 
 use laravel::Application;
 use laravel::notification;
 use laravel::notification::Receives;
-use laravel_discord_channel::{Discord, DiscordMessage, DiscordServiceProvider, Embed, Route};
+use laravel_discord_channel::{
+    BotToken, Discord, DiscordConfig, DiscordError, DiscordMessage, DiscordServiceProvider, Embed, Route, WebhookUrl,
+};
 use serde_json::{Value, json};
 use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -22,46 +27,40 @@ impl Receives<Discord> for Team {
     }
 }
 
-struct Send(DiscordMessage);
+struct Deliver(DiscordMessage);
 
 #[notification]
-impl Send {
+impl Deliver {
     #[via(Discord)]
     fn discord(&self, _team: &Team) -> DiscordMessage {
         self.0.clone()
     }
 }
 
-fn app(server: &MockServer, bot_token: Option<&str>) -> Application {
-    let mut envs = vec![
-        ("DISCORD_API_PROXY", server.address().to_string()),
-        ("DISCORD_API_PROXY_HTTP", "true".to_owned()),
-        (
-            "DISCORD_WEBHOOK_URL",
-            "https://discord.com/api/webhooks/555/configured-token".to_owned(),
-        ),
-    ];
-    if let Some(token) = bot_token {
-        envs.push(("DISCORD_BOT_TOKEN", token.to_owned()));
-    }
+const WEBHOOK: &str = "https://discord.com/api/webhooks/123/webhook-token";
 
+fn app(server: &MockServer) -> Application {
+    app_with(server, [])
+}
+
+fn app_with<const N: usize>(server: &MockServer, envs: [(&str, &str); N]) -> Application {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_providers(|providers| {
             providers.add(DiscordServiceProvider);
         })
+        .with_env("DISCORD_API_PROXY", server.address().to_string())
+        .with_env("DISCORD_API_PROXY_HTTP", "true")
         .with_envs(envs)
         .create()
 }
 
-async fn server(status: u16) -> MockServer {
-    let server = MockServer::start().await;
+async fn discord_answers(server: &MockServer, status: u16, expected_requests: u64) {
     Mock::given(method("POST"))
         .respond_with(ResponseTemplate::new(status).set_body_json(json!({ "id": "1" })))
-        .mount(&server)
+        .expect(expected_requests)
+        .mount(server)
         .await;
-
-    server
 }
 
 struct Sent {
@@ -89,12 +88,23 @@ async fn sent(server: &MockServer) -> Vec<Sent> {
 
 async fn send(app: Application, route: Route, message: DiscordMessage) -> laravel::Result<()> {
     let team = Team { discord: Some(route) };
-    app.scope(async || notification::to(&team).send(Send(message)).await)
+
+    app.scope(async || notification::to(&team).send(Deliver(message)).await)
         .await
 }
 
-fn deploy() -> DiscordMessage {
-    DiscordMessage::new("Deploy finished")
+fn discord_error(error: &laravel::Error) -> &DiscordError {
+    error
+        .chain()
+        .find_map(|source| source.downcast_ref())
+        .unwrap_or_else(|| panic!("no DiscordError in {error:?}"))
+}
+
+#[tokio::test]
+async fn a_webhook_route_executes_the_webhook_with_content_and_embeds() {
+    let server = MockServer::start().await;
+    discord_answers(&server, 204, 1).await;
+    let message = DiscordMessage::new("Deploy finished")
         .embed(
             Embed::new()
                 .title("forge-1")
@@ -103,23 +113,11 @@ fn deploy() -> DiscordMessage {
                 .inline_field("Branch", "main")
                 .footer("Deployed by Taylor"),
         )
-        .username("Deploy Bot")
-}
+        .username("Deploy Bot");
 
-#[tokio::test]
-async fn webhook_routes_execute_the_webhook_with_content_and_embeds() {
-    let server = server(204).await;
-
-    send(
-        app(&server, None),
-        Route::webhook("https://discord.com/api/webhooks/123/webhook-token"),
-        deploy(),
-    )
-    .await
-    .unwrap();
+    send(app(&server), Route::webhook(WEBHOOK), message).await.unwrap();
 
     let sent = sent(&server).await;
-    assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].path, "/api/v10/webhooks/123/webhook-token");
     assert_eq!(sent[0].authorization, None);
     assert_eq!(
@@ -141,29 +139,32 @@ async fn webhook_routes_execute_the_webhook_with_content_and_embeds() {
 }
 
 #[tokio::test]
-async fn the_configured_route_uses_discord_webhook_url() {
-    let server = server(204).await;
+async fn the_configured_route_posts_to_discord_webhook_url() {
+    let server = MockServer::start().await;
+    discord_answers(&server, 204, 1).await;
+    let app = app_with(
+        &server,
+        [("DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/555/configured")],
+    );
 
-    send(app(&server, None), Route::configured(), DiscordMessage::new("Ping"))
+    send(app, Route::configured(), DiscordMessage::new("Ping"))
         .await
         .unwrap();
 
     let sent = sent(&server).await;
-    assert_eq!(sent[0].path, "/api/v10/webhooks/555/configured-token");
+    assert_eq!(sent[0].path, "/api/v10/webhooks/555/configured");
     assert_eq!(sent[0].body, json!({ "content": "Ping", "embeds": [], "tts": false }));
 }
 
 #[tokio::test]
-async fn channel_routes_post_as_the_bot() {
-    let server = server(200).await;
+async fn a_channel_route_posts_as_the_bot() {
+    let server = MockServer::start().await;
+    discord_answers(&server, 200, 1).await;
+    let app = app_with(&server, [("DISCORD_BOT_TOKEN", "bot-secret")]);
 
-    send(
-        app(&server, Some("bot-secret")),
-        Route::channel(987),
-        DiscordMessage::new("Ping"),
-    )
-    .await
-    .unwrap();
+    send(app, Route::channel(987), DiscordMessage::new("Ping"))
+        .await
+        .unwrap();
 
     let sent = sent(&server).await;
     assert_eq!(sent[0].path, "/api/v10/channels/987/messages");
@@ -172,105 +173,200 @@ async fn channel_routes_post_as_the_bot() {
 }
 
 #[tokio::test]
-async fn channel_routes_need_a_bot_token() {
-    let server = server(200).await;
+async fn queued_messages_reach_discord_from_the_worker() {
+    let server = MockServer::start().await;
+    discord_answers(&server, 204, 1).await;
+    let team = Team {
+        discord: Some(Route::webhook(WEBHOOK)),
+    };
 
-    let error = send(app(&server, None), Route::channel(987), DiscordMessage::new("Ping"))
+    app(&server)
+        .scope(async || {
+            notification::to(&team)
+                .queue(Deliver(DiscordMessage::new("Ping")))
+                .on_connection("sync")
+                .await
+        })
         .await
-        .unwrap_err()
-        .to_string();
-
-    assert!(error.contains("`DISCORD_BOT_TOKEN` isn't set"), "{error}");
-    assert!(sent(&server).await.is_empty());
+        .unwrap();
 }
 
 #[tokio::test]
-async fn discord_errors_fail_the_send_without_the_webhook_token() {
+async fn a_refusal_fails_the_send_without_revealing_the_webhook_token() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .respond_with(ResponseTemplate::new(404).set_body_json(json!({ "message": "Unknown Webhook", "code": 10015 })))
+        .expect(1)
         .mount(&server)
         .await;
 
+    let error = send(app(&server), Route::webhook(WEBHOOK), DiscordMessage::new("Ping"))
+        .await
+        .unwrap_err();
+
+    assert_matches!(discord_error(&error), DiscordError::Request(_));
+    let reported = format!("{error:#} {error:?}");
+    assert!(reported.contains("Unknown Webhook"), "{reported}");
+    assert!(!reported.contains("webhook-token"), "{reported}");
+}
+
+#[tokio::test]
+async fn a_channel_route_without_a_bot_token_fails() {
+    let server = MockServer::start().await;
+    discord_answers(&server, 200, 0).await;
+
+    let error = send(app(&server), Route::channel(987), DiscordMessage::new("Ping"))
+        .await
+        .unwrap_err();
+
+    assert_matches!(discord_error(&error), DiscordError::MissingBotToken);
+}
+
+#[tokio::test]
+async fn a_channel_id_of_zero_fails() {
+    let server = MockServer::start().await;
+    discord_answers(&server, 200, 0).await;
+    let app = app_with(&server, [("DISCORD_BOT_TOKEN", "bot-secret")]);
+
+    let error = send(app, Route::channel(0), DiscordMessage::new("Ping"))
+        .await
+        .unwrap_err();
+
+    assert_matches!(discord_error(&error), DiscordError::InvalidChannelId);
+}
+
+#[tokio::test]
+async fn the_configured_route_without_discord_webhook_url_fails() {
+    let server = MockServer::start().await;
+    discord_answers(&server, 204, 0).await;
+
+    let error = send(app(&server), Route::configured(), DiscordMessage::new("Ping"))
+        .await
+        .unwrap_err();
+
+    assert_matches!(discord_error(&error), DiscordError::MissingWebhookUrl);
+}
+
+#[tokio::test]
+async fn a_webhook_url_without_an_id_and_token_fails() {
+    let server = MockServer::start().await;
+    discord_answers(&server, 204, 0).await;
+
     let error = send(
-        app(&server, None),
-        Route::webhook("https://discord.com/api/webhooks/123/webhook-token"),
+        app(&server),
+        Route::webhook("https://discord.com/api/channels/1"),
         DiscordMessage::new("Ping"),
     )
     .await
     .unwrap_err();
-    let error = format!("{error:?} {error}");
 
-    assert!(error.contains("Unknown Webhook"), "{error}");
-    assert!(!error.contains("webhook-token"), "{error}");
+    assert_matches!(discord_error(&error), DiscordError::InvalidWebhookUrl);
 }
 
-async fn rejection(message: DiscordMessage) -> String {
-    let server = server(204).await;
+async fn rejection(message: DiscordMessage) -> Vec<String> {
+    let server = MockServer::start().await;
+    discord_answers(&server, 204, 0).await;
 
-    let error = send(app(&server, None), Route::configured(), message)
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(sent(&server).await.is_empty(), "nothing reaches Discord");
+    let error = send(app(&server), Route::webhook(WEBHOOK), message).await.unwrap_err();
 
-    error
+    match discord_error(&error) {
+        DiscordError::InvalidMessage { problems } => problems.clone(),
+        other => panic!("expected an invalid message, got {other:?}"),
+    }
 }
 
 #[tokio::test]
-async fn check_rejects_messages_discord_would_refuse() {
-    let error = rejection(DiscordMessage::new("x".repeat(2001))).await;
-    assert!(
-        error.contains("the message: content has 2001 characters; Discord allows 2000"),
-        "{error}"
-    );
-
-    let error = rejection(DiscordMessage::new(" ")).await;
-    assert!(error.contains("has no content and no embeds"), "{error}");
-
-    let error = rejection(DiscordMessage::embeds((0..11).map(|_| Embed::new().title("x")))).await;
-    assert!(error.contains("has 11 embeds; Discord allows 10"), "{error}");
-
-    let error = rejection(DiscordMessage::embeds([Embed::new().title("x".repeat(257))])).await;
-    assert!(
-        error.contains("embed 1: title has 257 characters; Discord allows 256"),
-        "{error}"
-    );
-
-    let fields = (0..26).fold(Embed::new(), |embed, _| embed.field("a", "b"));
-    let error = rejection(DiscordMessage::embeds([fields])).await;
-    assert!(error.contains("embed 1: has 26 fields; Discord allows 25"), "{error}");
-
-    let error = rejection(DiscordMessage::embeds([Embed::new().field("Name", "x".repeat(1025))])).await;
-    assert!(
-        error.contains("embed 1 field 1: value has 1025 characters; Discord allows 1024"),
-        "{error}"
-    );
-
-    let big = Embed::new().description("x".repeat(4000));
-    let error = rejection(DiscordMessage::embeds([big.clone(), big])).await;
-    assert!(
-        error.contains("embeds have 8000 characters in all; Discord allows 6000"),
-        "{error}"
+async fn check_rejects_content_over_2000_characters() {
+    assert_eq!(
+        rejection(DiscordMessage::new("x".repeat(2001))).await,
+        ["the message: content has 2001 characters; Discord allows 2000"]
     );
 }
 
 #[tokio::test]
-async fn queued_messages_reach_discord_from_the_worker() {
-    let server = server(204).await;
-    let team = Team {
-        discord: Some(Route::configured()),
-    };
+async fn check_rejects_a_message_with_nothing_to_show() {
+    assert_eq!(
+        rejection(DiscordMessage::new(" ")).await,
+        ["the message: has no content and no embeds"]
+    );
+}
 
-    app(&server, None)
-        .scope(async || {
-            notification::to(&team)
-                .queue(Send(DiscordMessage::new("Ping")))
-                .on_connection("sync")
-                .await
-                .unwrap();
-        })
-        .await;
+#[tokio::test]
+async fn check_rejects_more_than_ten_embeds() {
+    let message = DiscordMessage::embeds((0..11).map(|_| Embed::new().title("x")));
 
-    assert_eq!(sent(&server).await.len(), 1);
+    assert_eq!(
+        rejection(message).await,
+        ["the message: has 11 embeds; Discord allows 10"]
+    );
+}
+
+#[tokio::test]
+async fn check_rejects_a_title_over_256_characters() {
+    let message = DiscordMessage::embeds([Embed::new().title("x".repeat(257))]);
+
+    assert_eq!(
+        rejection(message).await,
+        ["embed 1: title has 257 characters; Discord allows 256"]
+    );
+}
+
+#[tokio::test]
+async fn check_rejects_more_than_25_fields() {
+    let embed = (0..26).fold(Embed::new(), |embed, _| embed.field("a", "b"));
+
+    assert_eq!(
+        rejection(DiscordMessage::embeds([embed])).await,
+        ["embed 1: has 26 fields; Discord allows 25"]
+    );
+}
+
+#[tokio::test]
+async fn check_rejects_a_field_value_over_1024_characters() {
+    let message = DiscordMessage::embeds([Embed::new().field("Name", "x".repeat(1025))]);
+
+    assert_eq!(
+        rejection(message).await,
+        ["embed 1 field 1: value has 1025 characters; Discord allows 1024"]
+    );
+}
+
+#[tokio::test]
+async fn check_rejects_more_than_6000_embed_characters_in_all() {
+    let half = Embed::new().description("x".repeat(3001));
+
+    assert_eq!(
+        rejection(DiscordMessage::embeds([half.clone(), half])).await,
+        ["the message: embeds have 6002 characters in all; Discord allows 6000"]
+    );
+}
+
+#[test]
+fn debug_output_hides_the_token_and_webhook_urls() {
+    let config = DiscordConfig::from_env(&laravel::config::Env::from_iter([
+        ("DISCORD_BOT_TOKEN", "secret-token"),
+        ("DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/1/secret-hook"),
+    ]));
+
+    for output in [
+        format!("{config:?}"),
+        format!("{:?}", Route::webhook("https://discord.com/api/webhooks/1/secret-hook")),
+        format!("{:?}", BotToken::new("secret-token")),
+        format!(
+            "{:?}",
+            WebhookUrl::new("https://discord.com/api/webhooks/1/secret-hook")
+        ),
+    ] {
+        assert!(!output.contains("secret"), "{output}");
+    }
+}
+
+#[test]
+fn public_types_are_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+
+    assert_send_sync::<DiscordMessage>();
+    assert_send_sync::<Route>();
+    assert_send_sync::<DiscordConfig>();
+    assert_send_sync::<DiscordError>();
 }

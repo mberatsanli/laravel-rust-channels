@@ -13,10 +13,10 @@ use crate::WebhookUrl;
 ///
 /// assert!(!format!("{webhook:?}").contains("secret"));
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Route(pub(crate) Destination);
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum Destination {
     Webhook { url: WebhookUrl },
