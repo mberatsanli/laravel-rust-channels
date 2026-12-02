@@ -15,6 +15,7 @@ use crate::auth::FcmAuth;
 ///     providers.add(FcmServiceProvider);
 /// });
 /// ```
+#[derive(Debug, Clone, Copy, Default)]
 pub struct FcmServiceProvider;
 
 impl ServiceProvider for FcmServiceProvider {

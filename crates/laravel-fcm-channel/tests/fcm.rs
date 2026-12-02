@@ -1,18 +1,24 @@
 //! Feature tests for the FCM channel against a mock token endpoint and FCM API.
 #![expect(
     clippy::unwrap_used,
-    reason = "a test should fail loudly when a fixture or request is broken"
+    clippy::panic,
+    reason = "test helpers are not #[test] functions, which clippy's test allowance covers, and a broken fixture should fail loudly"
 )]
 
-use std::path::PathBuf;
+use std::assert_matches;
+use std::path::{Path, PathBuf};
 
 use laravel::Application;
 use laravel::notification;
 use laravel::notification::Receives;
-use laravel_fcm_channel::{AndroidConfig, ApnsConfig, Fcm, FcmMessage, FcmServiceProvider, Route, WebpushConfig};
+use laravel_fcm_channel::{
+    AndroidConfig, ApnsConfig, Fcm, FcmConfig, FcmError, FcmMessage, FcmServiceProvider, Route, WebpushConfig,
+};
 use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+const SEND_PATH: &str = "/v1/projects/acme/messages:send";
 
 struct Device {
     fcm: Option<Route>,
@@ -35,43 +41,48 @@ impl Push {
 }
 
 /// A service account key file whose token endpoint is the mock server.
-fn credentials(server: &MockServer) -> PathBuf {
-    let key = include_str!("fixtures/test-only-service-account.pem");
+fn credentials(server: &MockServer, project_id: Option<&str>) -> PathBuf {
     let path = std::env::temp_dir().join(format!("laravel-fcm-channel-{}.json", server.address().port()));
-    let credentials = json!({
+    let mut credentials = json!({
         "type": "service_account",
-        "project_id": "acme-from-credentials",
         "private_key_id": "test",
-        "private_key": key,
+        "private_key": include_str!("fixtures/test-only-service-account.pem"),
         "client_email": "notifications@acme.iam.gserviceaccount.com",
         "client_id": "1",
         "token_uri": format!("{}/token", server.uri()),
     });
+    if let Some(project_id) = project_id {
+        credentials["project_id"] = json!(project_id);
+    }
     std::fs::write(&path, credentials.to_string()).unwrap();
 
     path
 }
 
-fn app(server: &MockServer, project_id: Option<&str>) -> Application {
-    let mut envs = vec![
-        ("FCM_CREDENTIALS", credentials(server).display().to_string()),
-        ("FCM_API_URL", server.uri()),
-    ];
-    if let Some(project_id) = project_id {
-        envs.push(("FCM_PROJECT_ID", project_id.to_owned()));
-    }
-
-    Application::configure()
+fn app_with(server: &MockServer, credentials: &Path, project_id: Option<&str>) -> Application {
+    let mut app = Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_providers(|providers| {
             providers.add(FcmServiceProvider);
         })
-        .with_envs(envs)
-        .create()
+        .with_env("FCM_CREDENTIALS", credentials.display().to_string())
+        .with_env("FCM_API_URL", server.uri());
+    if let Some(project_id) = project_id {
+        app = app.with_env("FCM_PROJECT_ID", project_id);
+    }
+
+    app.create()
 }
 
-async fn server(fcm: ResponseTemplate) -> MockServer {
-    let server = MockServer::start().await;
+fn app(server: &MockServer) -> Application {
+    app_with(
+        server,
+        &credentials(server, Some("acme-from-credentials")),
+        Some("acme"),
+    )
+}
+
+async fn google_grants_a_token(server: &MockServer, expected_requests: u64) {
     Mock::given(method("POST"))
         .and(path("/token"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -79,19 +90,24 @@ async fn server(fcm: ResponseTemplate) -> MockServer {
             "expires_in": 3600,
             "token_type": "Bearer",
         })))
-        .mount(&server)
+        .expect(expected_requests)
+        .mount(server)
         .await;
-    Mock::given(method("POST"))
-        .and(path("/v1/projects/acme/messages:send"))
-        .respond_with(fcm)
-        .mount(&server)
-        .await;
-
-    server
 }
 
-async fn accepted() -> MockServer {
-    server(ResponseTemplate::new(200).set_body_json(json!({ "name": "projects/acme/messages/1" }))).await
+async fn fcm_answers(server: &MockServer, response: ResponseTemplate, expected_requests: u64) {
+    Mock::given(method("POST"))
+        .and(path(SEND_PATH))
+        .respond_with(response)
+        .expect(expected_requests)
+        .mount(server)
+        .await;
+}
+
+async fn fcm_accepts(server: &MockServer, expected_requests: u64) {
+    google_grants_a_token(server, expected_requests.min(1)).await;
+    let accepted = ResponseTemplate::new(200).set_body_json(json!({ "name": "projects/acme/messages/1" }));
+    fcm_answers(server, accepted, expected_requests).await;
 }
 
 async fn requests(server: &MockServer, to: &str) -> Vec<Request> {
@@ -104,15 +120,32 @@ async fn requests(server: &MockServer, to: &str) -> Vec<Request> {
         .collect()
 }
 
+async fn bodies(server: &MockServer) -> Vec<Value> {
+    requests(server, SEND_PATH)
+        .await
+        .iter()
+        .map(|request| serde_json::from_slice(&request.body).unwrap())
+        .collect()
+}
+
 async fn send(app: Application, route: Route, message: FcmMessage) -> laravel::Result<()> {
     let device = Device { fcm: Some(route) };
+
     app.scope(async || notification::to(&device).send(Push(message)).await)
         .await
 }
 
+fn fcm_error(error: &laravel::Error) -> &FcmError {
+    error
+        .chain()
+        .find_map(|source| source.downcast_ref())
+        .unwrap_or_else(|| panic!("no FcmError in {error:?}"))
+}
+
 #[tokio::test]
-async fn it_sends_the_message_to_the_device_with_a_service_account_token() {
-    let server = accepted().await;
+async fn sends_the_message_to_the_device_with_a_service_account_token() {
+    let server = MockServer::start().await;
+    fcm_accepts(&server, 1).await;
     let message = FcmMessage::notification("Invoice paid", "Invoice #42 is paid.")
         .image("https://example.com/invoice.png")
         .data("invoice_id", "42")
@@ -131,24 +164,19 @@ async fn it_sends_the_message_to_the_device_with_a_service_account_token() {
         )
         .webpush(WebpushConfig::new().link("https://example.com/invoices/42"));
 
-    send(app(&server, Some("acme")), Route::token("device-token"), message)
-        .await
-        .unwrap();
+    send(app(&server), Route::token("device-token"), message).await.unwrap();
 
     let token = requests(&server, "/token").await;
-    assert_eq!(token.len(), 1);
     let form = String::from_utf8(token[0].body.clone()).unwrap();
     assert!(
         form.starts_with("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=ey"),
         "{form}"
     );
-
-    let sent = requests(&server, "/v1/projects/acme/messages:send").await;
-    assert_eq!(sent.len(), 1);
+    let sent = requests(&server, SEND_PATH).await;
     assert_eq!(sent[0].headers.get("authorization").unwrap(), "Bearer ya29.test-token");
     assert_eq!(
-        serde_json::from_slice::<Value>(&sent[0].body).unwrap(),
-        json!({
+        bodies(&server).await,
+        [json!({
             "message": {
                 "token": "device-token",
                 "notification": {
@@ -169,14 +197,15 @@ async fn it_sends_the_message_to_the_device_with_a_service_account_token() {
                 },
                 "webpush": { "fcm_options": { "link": "https://example.com/invoices/42" } },
             },
-        })
+        })]
     );
 }
 
 #[tokio::test]
-async fn topics_and_conditions_are_targets_too_and_the_token_is_reused() {
-    let server = accepted().await;
-    let app = app(&server, Some("acme"));
+async fn topics_and_conditions_are_targets_and_the_token_is_fetched_once() {
+    let server = MockServer::start().await;
+    fcm_accepts(&server, 2).await;
+    let app = app(&server);
 
     app.scope(async || {
         for route in [
@@ -186,20 +215,15 @@ async fn topics_and_conditions_are_targets_too_and_the_token_is_reused() {
             let device = Device { fcm: Some(route) };
             notification::to(&device)
                 .send(Push(FcmMessage::new().data("sync", "1")))
-                .await
-                .unwrap();
+                .await?;
         }
+        Ok::<_, laravel::Error>(())
     })
-    .await;
+    .await
+    .unwrap();
 
-    assert_eq!(requests(&server, "/token").await.len(), 1, "gcp_auth caches the token");
-    let bodies: Vec<Value> = requests(&server, "/v1/projects/acme/messages:send")
-        .await
-        .iter()
-        .map(|request| serde_json::from_slice(&request.body).unwrap())
-        .collect();
     assert_eq!(
-        bodies,
+        bodies(&server).await,
         [
             json!({ "message": { "topic": "invoices", "data": { "sync": "1" } } }),
             json!({ "message": { "condition": "'a' in topics || 'b' in topics", "data": { "sync": "1" } } }),
@@ -210,108 +234,169 @@ async fn topics_and_conditions_are_targets_too_and_the_token_is_reused() {
 #[tokio::test]
 async fn the_project_defaults_to_the_credentials_project() {
     let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/token"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "access_token": "ya29.test-token",
-            "expires_in": 3600,
-            "token_type": "Bearer",
-        })))
-        .mount(&server)
-        .await;
+    google_grants_a_token(&server, 1).await;
     Mock::given(method("POST"))
         .and(path("/v1/projects/acme-from-credentials/messages:send"))
         .respond_with(ResponseTemplate::new(200))
         .expect(1)
         .mount(&server)
         .await;
+    let app = app_with(&server, &credentials(&server, Some("acme-from-credentials")), None);
 
-    send(
-        app(&server, None),
-        Route::token("t"),
-        FcmMessage::notification("Hi", "There"),
-    )
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn fcm_errors_fail_the_send() {
-    let server = server(ResponseTemplate::new(404).set_body_json(json!({
-        "error": { "code": 404, "message": "Requested entity was not found.", "status": "NOT_FOUND" },
-    })))
-    .await;
-
-    let error = send(
-        app(&server, Some("acme")),
-        Route::token("stale"),
-        FcmMessage::notification("Hi", "There"),
-    )
-    .await
-    .unwrap_err();
-    let error = format!("{error} {error:?}");
-
-    assert!(error.contains("FCM didn't accept the message"), "{error}");
-    assert!(error.contains("404"), "{error}");
+    send(app, Route::token("t"), FcmMessage::notification("Hi", "There"))
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
 async fn queued_messages_reach_fcm_from_the_worker() {
-    let server = accepted().await;
+    let server = MockServer::start().await;
+    fcm_accepts(&server, 1).await;
     let device = Device {
         fcm: Some(Route::topic("invoices")),
     };
 
-    app(&server, Some("acme"))
+    app(&server)
         .scope(async || {
             notification::to(&device)
                 .queue(Push(FcmMessage::notification("Hi", "There")))
                 .on_connection("sync")
                 .await
-                .unwrap();
         })
-        .await;
-
-    assert_eq!(requests(&server, "/v1/projects/acme/messages:send").await.len(), 1);
-}
-
-async fn rejection(message: FcmMessage) -> String {
-    let server = accepted().await;
-
-    let error = send(app(&server, Some("acme")), Route::token("t"), message)
         .await
-        .unwrap_err()
-        .to_string();
-    assert!(
-        requests(&server, "/v1/projects/acme/messages:send").await.is_empty(),
-        "nothing reaches FCM"
-    );
-
-    error
+        .unwrap();
 }
 
 #[tokio::test]
-async fn check_rejects_messages_fcm_would_refuse() {
-    let error = rejection(FcmMessage::new()).await;
-    assert!(
-        error.contains("it has no notification, data, or platform options"),
-        "{error}"
+async fn a_refusal_from_fcm_fails_the_send_with_the_http_error() {
+    let server = MockServer::start().await;
+    google_grants_a_token(&server, 1).await;
+    let not_found = ResponseTemplate::new(404).set_body_json(json!({
+        "error": { "code": 404, "message": "Requested entity was not found.", "status": "NOT_FOUND" },
+    }));
+    fcm_answers(&server, not_found, 1).await;
+
+    let error = send(
+        app(&server),
+        Route::token("stale"),
+        FcmMessage::notification("Hi", "There"),
+    )
+    .await
+    .unwrap_err();
+
+    let refusal = error
+        .chain()
+        .find_map(|source| source.downcast_ref::<laravel::http::client::Error>())
+        .unwrap();
+    assert_eq!(refusal.response().map(|response| response.status().as_u16()), Some(404));
+}
+
+#[tokio::test]
+async fn a_missing_credentials_file_fails_the_send() {
+    let server = MockServer::start().await;
+    let app = app_with(&server, Path::new("/nonexistent/firebase.json"), Some("acme"));
+
+    let error = send(app, Route::token("t"), FcmMessage::notification("Hi", "There"))
+        .await
+        .unwrap_err();
+
+    assert_matches!(fcm_error(&error), FcmError::Credentials(_));
+}
+
+#[tokio::test]
+async fn credentials_without_a_project_need_fcm_project_id() {
+    let server = MockServer::start().await;
+    let app = app_with(&server, &credentials(&server, None), None);
+
+    let error = send(app, Route::token("t"), FcmMessage::notification("Hi", "There"))
+        .await
+        .unwrap_err();
+
+    assert_matches!(fcm_error(&error), FcmError::MissingProject(_));
+}
+
+#[tokio::test]
+async fn a_refused_token_request_fails_the_send() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({ "error": "invalid_grant" })))
+        .mount(&server)
+        .await;
+    fcm_answers(&server, ResponseTemplate::new(200), 0).await;
+
+    let error = send(app(&server), Route::token("t"), FcmMessage::notification("Hi", "There"))
+        .await
+        .unwrap_err();
+
+    assert_matches!(fcm_error(&error), FcmError::Token(_));
+}
+
+async fn rejection(message: FcmMessage) -> Vec<String> {
+    let server = MockServer::start().await;
+    fcm_accepts(&server, 0).await;
+
+    let error = send(app(&server), Route::token("t"), message).await.unwrap_err();
+
+    match fcm_error(&error) {
+        FcmError::InvalidMessage { problems } => problems.clone(),
+        other => panic!("expected an invalid message, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn check_rejects_a_message_with_nothing_to_send() {
+    assert_eq!(
+        rejection(FcmMessage::new()).await,
+        ["it has no notification, data, or platform options"]
     );
+}
 
-    let error = rejection(FcmMessage::new().data("from", "x").data("google.id", "y")).await;
-    assert!(error.contains("the data key `from` is reserved"), "{error}");
-    assert!(error.contains("the data key `google.id` is reserved"), "{error}");
-
-    let error = rejection(FcmMessage::new().data("blob", "x".repeat(4100))).await;
-    assert!(error.contains("bytes; FCM allows 4096"), "{error}");
-
-    let error = rejection(FcmMessage::notification("Hi", "There").android(AndroidConfig::new().color("green"))).await;
-    assert!(
-        error.contains("the Android color `green` isn't in `#rrggbb` form"),
-        "{error}"
+#[tokio::test]
+async fn check_rejects_reserved_data_keys() {
+    assert_eq!(
+        rejection(FcmMessage::new().data("from", "x").data("google.id", "y")).await,
+        [
+            "the data key `from` is reserved",
+            "the data key `google.id` is reserved"
+        ]
     );
+}
 
-    let error =
-        rejection(FcmMessage::notification("Hi", "There").webpush(WebpushConfig::new().link("http://x.test"))).await;
-    assert!(error.contains("isn't an HTTPS URL"), "{error}");
+#[tokio::test]
+async fn check_rejects_a_payload_over_4096_bytes() {
+    assert_matches!(
+        rejection(FcmMessage::new().data("blob", "x".repeat(4100))).await.as_slice(),
+        [problem] if problem.ends_with("bytes; FCM allows 4096")
+    );
+}
+
+#[tokio::test]
+async fn check_rejects_an_android_color_outside_rrggbb() {
+    let message = FcmMessage::notification("Hi", "There").android(AndroidConfig::new().color("green"));
+
+    assert_eq!(
+        rejection(message).await,
+        ["the Android color `green` isn't in `#rrggbb` form"]
+    );
+}
+
+#[tokio::test]
+async fn check_rejects_a_web_push_link_that_is_not_https() {
+    let message = FcmMessage::notification("Hi", "There").webpush(WebpushConfig::new().link("http://x.test"));
+
+    assert_eq!(
+        rejection(message).await,
+        ["the web push link `http://x.test` isn't an HTTPS URL"]
+    );
+}
+
+#[test]
+fn public_types_are_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+
+    assert_send_sync::<FcmMessage>();
+    assert_send_sync::<Route>();
+    assert_send_sync::<FcmConfig>();
+    assert_send_sync::<FcmError>();
 }

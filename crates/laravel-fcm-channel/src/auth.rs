@@ -1,10 +1,14 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use gcp_auth::{CustomServiceAccount, TokenProvider};
 
 use crate::{FcmConfig, FcmError};
 
 const SCOPE: &str = "https://www.googleapis.com/auth/firebase.messaging";
+
+/// `gcp_auth` sets no timeout of its own on the token request.
+const TOKEN_DEADLINE: Duration = Duration::from_secs(30);
 
 /// The service account that signs FCM requests. `gcp_auth` caches its access tokens until they
 /// expire, so one instance serves the whole application.
@@ -45,10 +49,9 @@ impl FcmAuth {
     }
 
     pub(crate) async fn access_token(&self) -> Result<String, FcmError> {
-        let token = self
-            .provider
-            .token(&[SCOPE])
+        let token = laravel::task::timeout(TOKEN_DEADLINE, self.provider.token(&[SCOPE]))
             .await
+            .map_err(|_elapsed| FcmError::TokenTimedOut)?
             .map_err(|error| FcmError::Token(Box::new(error)))?;
 
         Ok(token.as_str().to_owned())

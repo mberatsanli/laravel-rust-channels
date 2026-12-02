@@ -31,6 +31,10 @@ pub enum FcmError {
     #[error("couldn't get an FCM access token")]
     Token(#[source] Box<dyn StdError + Send + Sync>),
 
+    /// Google didn't answer the token request within 30 seconds.
+    #[error("Google didn't answer the FCM access token request in time")]
+    TokenTimedOut,
+
     /// The message breaks a limit FCM would refuse it for.
     #[error("the FCM message can't be sent: {}", .problems.join("; "))]
     InvalidMessage {
