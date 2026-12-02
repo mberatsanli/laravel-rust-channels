@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/laravel-telegram-channel", "crates/laravel-discord-channel", "crates/laravel-fcm-channel"]
+members = ["crates/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,10 +14,23 @@ homepage = "https://github.com/mberatsanli/laravel-rust-channels"
 laravel-rust = { version = "=0.1.4", default-features = false }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
+thiserror = "=2.0.21"
 teloxide-core = { version = "=0.13.0", default-features = false, features = ["rustls"] }
 twilight-http = "=0.18.0"
 twilight-model = "=0.18.0"
 gcp_auth = "=0.12.7"
 web-push = { version = "=0.11.0", default-features = false }
 wiremock = "=0.6.5"
-tokio = { version = "=1.54.1", features = ["macros", "rt-multi-thread"] }
+ece = "=2.4.2"
+base64 = "=0.23.1"
+tokio = { version = "=1.54.1", default-features = false, features = ["macros", "rt"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+# Builder methods already carry `#[must_use]`; marking every getter adds noise without catching bugs.
+must_use_candidate = "allow"
