@@ -2,7 +2,7 @@
 
 Notable changes to `laravel-webpush-channel`. A `0.y.z` release bumps `y` for a breaking change and `z` otherwise.
 
-## 0.1.1 (unreleased)
+## 0.1.1 (2026-12-03)
 
 The API is the same as in 0.1.0. One behavior changed:
 

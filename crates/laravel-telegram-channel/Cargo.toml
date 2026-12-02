@@ -5,7 +5,7 @@ keywords = ["laravel", "notifications", "telegram", "bot"]
 categories = ["web-programming", "api-bindings"]
 readme = "README.md"
 # Ship `docs/` and `skills/` so applications read the guides and the skill for their installed version, offline...
-include = ["src/**", "docs/**", "skills/**", "README.md", "LICENSE"]
+include = ["src/**", "docs/**", "skills/**", "README.md", "LICENSE", "CHANGELOG.md"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
