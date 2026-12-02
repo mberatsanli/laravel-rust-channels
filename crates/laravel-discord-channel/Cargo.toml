@@ -1,0 +1,23 @@
+[package]
+name = "laravel-discord-channel"
+description = "Community notification channel for Laravel for Rust: send notifications to Discord through webhooks or a bot."
+keywords = ["laravel", "notifications", "discord", "webhook"]
+categories = ["web-programming", "api-bindings"]
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+laravel-rust.workspace = true
+serde.workspace = true
+twilight-http.workspace = true
+twilight-model.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio.workspace = true
+wiremock.workspace = true
