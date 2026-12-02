@@ -6,7 +6,7 @@ categories = ["web-programming"]
 readme = "README.md"
 # Ship `docs/` and `skills/` so applications read the guides and the skill for their installed version, offline...
 include = ["src/**", "docs/**", "skills/**", "README.md", "LICENSE", "CHANGELOG.md"]
-version.workspace = true
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
