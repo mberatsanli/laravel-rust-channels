@@ -1,6 +1,6 @@
 # laravel-webpush-channel
 
-Community notification channel for [Laravel for Rust](https://github.com/laravel/rust-framework) that sends browser push notifications with the Web Push protocol and VAPID. Payloads are encrypted (`aes128gcm`) and signed with [`web-push`](https://crates.io/crates/web-push) 0.11, then sent through the framework's HTTP client.
+Community notification channel for [Laravel for Rust](https://github.com/laravel/rust-framework) that sends browser push notifications with the Web Push protocol and VAPID. The channel encrypts each payload as RFC 8291 specifies (`aes128gcm`) and signs a VAPID token (RFC 8292) with the RustCrypto crates [`p256`](https://crates.io/crates/p256), [`aes-gcm`](https://crates.io/crates/aes-gcm), [`hkdf`](https://crates.io/crates/hkdf), and [`sha2`](https://crates.io/crates/sha2). It sends the request through the framework's HTTP client and needs no system OpenSSL.
 
 ## Installation
 
@@ -77,7 +77,9 @@ self.addEventListener('push', (event) => {
 });
 ```
 
-Before anything is sent, the channel rejects an empty title, payloads over 3,052 bytes, `renotify` without a `tag`, and topics that aren't at most 32 URL-safe base64 characters, with [`WebPushError::InvalidMessage`].
+Before anything is sent, the channel rejects an empty title, payloads over 3,993 bytes, `renotify` without a `tag`, and topics that aren't at most 32 URL-safe base64 characters, with [`WebPushError::InvalidMessage`]. Every push service accepts a 4,096-byte body, and the encryption adds 103 bytes to the payload, so 3,993 bytes is the largest payload that every push service delivers.
+
+Each request carries the encrypted payload as one `aes128gcm` record, with a fresh key and salt per message. Its headers are `TTL`, `Content-Encoding: aes128gcm`, and `Authorization: vapid t=<token>, k=<public key>`, plus `Urgency` and `Topic` when the message sets them. The token is an ES256 JWT whose `aud` is the endpoint's origin, port included, whose `exp` is 12 hours ahead, and whose `sub` is `WEBPUSH_SUBJECT`.
 
 When the push service answers `404` or `410`, the browser dropped the subscription and the send fails with [`WebPushError::SubscriptionGone`]. Find it in the error's chain and delete the subscription:
 

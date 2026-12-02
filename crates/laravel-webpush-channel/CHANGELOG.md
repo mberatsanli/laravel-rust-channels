@@ -1,0 +1,16 @@
+# Changelog
+
+Notable changes to `laravel-webpush-channel`. A `0.y.z` release bumps `y` for a breaking change and `z` otherwise.
+
+## 0.1.0 (unreleased)
+
+The first release.
+
+- `WebPush` is a notification channel that sends a `WebPushMessage` to a browser's `Subscription` through the framework's HTTP client.
+- Each payload is encrypted as RFC 8291 specifies, in one `aes128gcm` record (RFC 8188), with a fresh P-256 key and salt per message.
+- Each request carries a VAPID token (RFC 8292). The token is an ES256 JWT whose `aud` is the endpoint's origin, port included, whose `exp` is 12 hours ahead, and whose `sub` is `WEBPUSH_SUBJECT`.
+- Requests always send `TTL`. They send `Urgency` and `Topic` when the message sets them.
+- The `check` hook rejects an empty title, `renotify` without a `tag`, a topic that isn't at most 32 URL-safe base64 characters, and a payload over 3,993 bytes, the most that fits in the 4,096-byte body every push service accepts.
+- `WebPushServiceProvider` registers `WebPushConfig` and stops the boot when the VAPID private key is invalid or the public key doesn't belong to it.
+- A `404` or `410` from the push service fails with `WebPushError::SubscriptionGone`. Errors, logs, and `Debug` output never contain the endpoint, the VAPID private key, or the subscription's keys.
+- The cryptography comes from the RustCrypto crates `p256` 0.14, `aes-gcm` 0.11, `hkdf` 0.13, and `sha2` 0.11. No system OpenSSL is needed.
