@@ -5,14 +5,29 @@ use twilight_model::channel::message::embed::{
 use twilight_model::id::Id;
 
 use crate::provider::DiscordClient;
-use crate::route::{Destination, webhook_parts};
-use crate::{DiscordMessage, Embed, Route};
+use crate::route::Destination;
+use crate::{DiscordError, DiscordMessage, Embed, Route, WebhookUrl};
 
 /// The Discord notification channel.
 ///
 /// A notification adds it with a `#[via(Discord)]` method that returns a [`DiscordMessage`],
-/// and its notifiables implement `Receives<Discord>` to return a [`Route`].
-#[derive(Clone, Copy)]
+/// and its notifiables implement `Receives<Discord>` to return a [`Route`]:
+///
+/// ```
+/// use laravel::notification::Receives;
+/// use laravel_discord_channel::{Discord, Route};
+///
+/// pub struct Team {
+///     pub discord_channel_id: Option<u64>,
+/// }
+///
+/// impl Receives<Discord> for Team {
+///     fn route(&self) -> Option<Route> {
+///         self.discord_channel_id.map(Route::channel)
+///     }
+/// }
+/// ```
+#[derive(Debug, Clone, Copy)]
 pub struct Discord;
 
 #[notification::channel(name = "laravel-discord-channel.send.v1")]
@@ -23,18 +38,14 @@ impl Discord {
             Destination::Channel { id } => create_message(&client, id, &message).await,
             Destination::Webhook { url } => execute_webhook(&client, &url, &message).await,
             Destination::Configured => {
-                let url = client.webhook_url.as_deref().ok_or_else(|| {
-                    laravel::Error::msg(
-                        "the Discord route uses the configured webhook, but `DISCORD_WEBHOOK_URL` isn't set",
-                    )
-                })?;
+                let url = client.webhook_url.as_ref().ok_or(DiscordError::MissingWebhookUrl)?;
                 execute_webhook(&client, url, &message).await
             }
         }
     }
 
     fn check(message: &DiscordMessage) -> laravel::Result<()> {
-        message.check()
+        Ok(message.check()?)
     }
 }
 
@@ -58,10 +69,11 @@ async fn create_message(client: &DiscordClient, channel_id: u64, message: &Disco
     Ok(())
 }
 
-async fn execute_webhook(client: &DiscordClient, url: &str, message: &DiscordMessage) -> laravel::Result<()> {
-    let (id, token) = webhook_parts(url)
+async fn execute_webhook(client: &DiscordClient, url: &WebhookUrl, message: &DiscordMessage) -> laravel::Result<()> {
+    let (id, token) = url
+        .parts()
         .and_then(|(id, token)| Some((Id::new_checked(id)?, token)))
-        .ok_or_else(|| laravel::Error::msg("the Discord webhook URL isn't a `.../webhooks/{id}/{token}` URL"))?;
+        .ok_or(DiscordError::InvalidWebhookUrl)?;
     let embeds = message.twilight_embeds();
     let mut request = client.http.execute_webhook(id, token).embeds(&embeds).tts(message.tts);
     if let Some(content) = &message.content {
@@ -79,9 +91,8 @@ async fn execute_webhook(client: &DiscordClient, url: &str, message: &DiscordMes
     Ok(())
 }
 
-/// twilight's errors name the status and Discord's reply, never the webhook's token.
-fn failed(error: twilight_http::Error) -> laravel::Error {
-    laravel::Error::new(500, error).context("couldn't send the Discord message")
+fn failed(error: twilight_http::Error) -> DiscordError {
+    DiscordError::Request(Box::new(error))
 }
 
 impl DiscordMessage {

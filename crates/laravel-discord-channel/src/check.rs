@@ -1,7 +1,7 @@
 //! Discord's documented message and embed limits, checked before a message is sent so a message
 //! Discord would refuse fails in the code that sends it, and in tests.
 
-use crate::message::{DiscordMessage, Embed};
+use crate::{DiscordError, DiscordMessage, Embed};
 
 const CONTENT_LIMIT: usize = 2000;
 const EMBEDS_LIMIT: usize = 10;
@@ -9,11 +9,11 @@ const EMBED_TOTAL_LIMIT: usize = 6000;
 const FIELDS_LIMIT: usize = 25;
 
 impl DiscordMessage {
-    pub(crate) fn check(&self) -> laravel::Result<()> {
+    pub(crate) fn check(&self) -> Result<(), DiscordError> {
         let mut check = Check::default();
         let content = self.content.as_deref().unwrap_or_default();
         if content.trim().is_empty() && self.embeds.is_empty() {
-            check.fail("the message", "has no content and no embeds".to_owned());
+            check.fail("the message", "has no content and no embeds");
         }
         check.length("the message", "content", content, CONTENT_LIMIT);
         if let Some(username) = &self.username {
@@ -42,12 +42,12 @@ impl DiscordMessage {
             check.embed(&format!("embed {}", index + 1), embed);
         }
 
-        match check.problems.as_slice() {
-            [] => Ok(()),
-            problems => Err(laravel::Error::msg(format!(
-                "the Discord message can't be sent: {}",
-                problems.join("; ")
-            ))),
+        if check.problems.is_empty() {
+            Ok(())
+        } else {
+            Err(DiscordError::InvalidMessage {
+                problems: check.problems,
+            })
         }
     }
 }
@@ -88,7 +88,7 @@ impl Check {
         for (index, field) in embed.fields.iter().enumerate() {
             let place = format!("{place} field {}", index + 1);
             if field.name.trim().is_empty() || field.value.trim().is_empty() {
-                self.fail(&place, "needs a name and a value".to_owned());
+                self.fail(&place, "needs a name and a value");
             }
             self.length(&place, "name", &field.name, 256);
             self.length(&place, "value", &field.value, 1024);
@@ -102,7 +102,7 @@ impl Check {
         }
     }
 
-    fn fail(&mut self, place: &str, problem: String) {
+    fn fail(&mut self, place: &str, problem: impl std::fmt::Display) {
         self.problems.push(format!("{place}: {problem}"));
     }
 }

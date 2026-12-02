@@ -1,3 +1,9 @@
+//! Feature tests for the Discord channel against a mock Discord API.
+#![expect(
+    clippy::unwrap_used,
+    reason = "a test should fail loudly when a fixture or request is broken"
+)]
+
 use laravel::Application;
 use laravel::notification;
 use laravel::notification::Receives;
@@ -93,7 +99,7 @@ fn deploy() -> DiscordMessage {
             Embed::new()
                 .title("forge-1")
                 .url("https://example.com/deploys/42")
-                .color(0x5865F2)
+                .color(0x0058_65F2)
                 .inline_field("Branch", "main")
                 .footer("Deployed by Taylor"),
         )
@@ -126,7 +132,7 @@ async fn webhook_routes_execute_the_webhook_with_content_and_embeds() {
                 "type": "rich",
                 "title": "forge-1",
                 "url": "https://example.com/deploys/42",
-                "color": 0x5865F2,
+                "color": 0x0058_65F2,
                 "fields": [{ "name": "Branch", "value": "main", "inline": true }],
                 "footer": { "text": "Deployed by Taylor" },
             }],
