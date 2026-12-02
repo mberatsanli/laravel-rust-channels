@@ -580,11 +580,36 @@ async fn check_rejects_an_empty_title() {
     assert_eq!(rejection(WebPushMessage::new(" ")).await, ["the title is empty"]);
 }
 
+/// A message whose JSON payload has exactly `size` bytes.
+fn message_of(size: usize) -> WebPushMessage {
+    let json = |message: &WebPushMessage| serde_json::to_vec(&message.payload()).unwrap().len();
+    let overhead = json(&WebPushMessage::new("Hi").body(""));
+    let message = WebPushMessage::new("Hi").body("x".repeat(size - overhead));
+    assert_eq!(json(&message), size);
+    message
+}
+
 #[tokio::test]
-async fn check_rejects_a_payload_over_3052_bytes() {
-    assert_matches!(
-        rejection(WebPushMessage::new("Hi").body("x".repeat(3100))).await.as_slice(),
-        [problem] if problem.ends_with("bytes; push services allow 3052")
+async fn sends_a_3993_byte_payload_in_the_4096_bytes_every_push_service_accepts() {
+    let server = MockServer::start().await;
+    push_service_accepts(&server, 1).await;
+    let browser = Browser::new(&server);
+    let message = message_of(3993);
+
+    send(app(&Vapid::generate()), &browser.subscription, message.clone())
+        .await
+        .unwrap();
+
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests[0].body.len(), 4096);
+    assert_eq!(browser.decrypt(&requests[0]), message.payload());
+}
+
+#[tokio::test]
+async fn check_rejects_a_payload_over_3993_bytes() {
+    assert_eq!(
+        rejection(message_of(3994)).await,
+        ["the payload has 3994 bytes; push services allow 3993"]
     );
 }
 

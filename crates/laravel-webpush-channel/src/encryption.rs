@@ -10,11 +10,20 @@ use sha2::Sha256;
 
 use crate::WebPushError;
 
+/// The body size every push service must accept (RFC 8030, section 7.2).
+const BODY_LIMIT: usize = 4096;
 const RECORD_SIZE: u32 = 4096;
 const SALT_LENGTH: usize = 16;
 /// RFC 8291 puts the sender's public key, an uncompressed P-256 point, in the `keyid`.
 const KEY_ID_LENGTH: u8 = 65;
+/// The salt, the record size, the key id's length, and the key id.
+const HEADER_LENGTH: usize = SALT_LENGTH + size_of::<u32>() + 1 + KEY_ID_LENGTH as usize;
 const DELIMITER: u8 = 0x02;
+const TAG_LENGTH: usize = 16;
+
+/// The largest payload whose body fits in [`BODY_LIMIT`]: a body is the header, the plaintext,
+/// the delimiter and the tag (RFC 8291, section 4).
+pub(crate) const PAYLOAD_LIMIT: usize = BODY_LIMIT - HEADER_LENGTH - 1 - TAG_LENGTH;
 
 /// A subscription's keys: the browser's public key and the secret it shares with the server.
 pub(crate) struct Receiver {

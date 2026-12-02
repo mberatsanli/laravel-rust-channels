@@ -1,10 +1,9 @@
 //! The limits push services and browsers document, checked before a message is sent so a message
 //! they would refuse fails in the code that sends it, and in tests.
 
+use crate::encryption::PAYLOAD_LIMIT;
 use crate::{WebPushError, WebPushMessage};
 
-/// The largest plaintext `web-push` encrypts, which every major push service accepts.
-const PAYLOAD_LIMIT: usize = 3052;
 const TOPIC_LIMIT: usize = 32;
 
 impl WebPushMessage {
