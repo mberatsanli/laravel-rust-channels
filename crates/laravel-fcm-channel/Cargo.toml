@@ -1,0 +1,22 @@
+[package]
+name = "laravel-fcm-channel"
+description = "Community notification channel for Laravel for Rust: send push notifications through Firebase Cloud Messaging (HTTP v1)."
+keywords = ["laravel", "notifications", "fcm", "firebase", "push"]
+categories = ["web-programming", "api-bindings"]
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+gcp_auth.workspace = true
+laravel-rust.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+wiremock.workspace = true
