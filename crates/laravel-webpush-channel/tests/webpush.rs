@@ -1,8 +1,11 @@
 //! Feature tests for the Web Push channel against a mock push service.
 #![expect(
     clippy::unwrap_used,
-    reason = "a test should fail loudly when a fixture or request is broken"
+    clippy::panic,
+    reason = "test helpers are not #[test] functions, which clippy's test allowance covers, and a broken fixture should fail loudly"
 )]
+
+use std::assert_matches;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -11,7 +14,8 @@ use laravel::Application;
 use laravel::notification;
 use laravel::notification::Receives;
 use laravel_webpush_channel::{
-    Action, Subscription, Urgency, WebPush, WebPushError, WebPushMessage, WebPushServiceProvider,
+    Action, Subscription, Urgency, VapidPrivateKey, WebPush, WebPushConfig, WebPushError, WebPushMessage,
+    WebPushServiceProvider,
 };
 use serde_json::{Value, json};
 use wiremock::matchers::method;
@@ -37,15 +41,22 @@ impl Push {
     }
 }
 
-/// The VAPID key pair, as URL-safe base64 private and public keys.
-fn vapid_keys() -> (String, String) {
-    let (keys, _) = ece::generate_keypair_and_auth_secret().unwrap();
-    let components = keys.raw_components().unwrap();
+/// A VAPID key pair as URL-safe base64.
+struct Vapid {
+    private_key: String,
+    public_key: String,
+}
 
-    (
-        URL_SAFE_NO_PAD.encode(components.private_key()),
-        URL_SAFE_NO_PAD.encode(components.public_key()),
-    )
+impl Vapid {
+    fn generate() -> Self {
+        let (keys, _) = ece::generate_keypair_and_auth_secret().unwrap();
+        let components = keys.raw_components().unwrap();
+
+        Self {
+            private_key: URL_SAFE_NO_PAD.encode(components.private_key()),
+            public_key: URL_SAFE_NO_PAD.encode(components.public_key()),
+        }
+    }
 }
 
 /// A browser's subscription at the mock server, and what the browser decrypts with.
@@ -56,19 +67,22 @@ struct Browser {
 }
 
 impl Browser {
-    fn new(server: &MockServer) -> Self {
+    fn at(endpoint: String) -> Self {
         let (keys, auth) = ece::generate_keypair_and_auth_secret().unwrap();
-        let subscription = Subscription::new(
-            format!("{}/push/browser-1", server.uri()),
-            URL_SAFE_NO_PAD.encode(keys.pub_as_raw().unwrap()),
-            URL_SAFE_NO_PAD.encode(auth),
-        );
 
         Self {
-            subscription,
+            subscription: Subscription::new(
+                endpoint,
+                URL_SAFE_NO_PAD.encode(keys.pub_as_raw().unwrap()),
+                URL_SAFE_NO_PAD.encode(auth),
+            ),
             keys: keys.raw_components().unwrap(),
             auth,
         }
+    }
+
+    fn new(server: &MockServer) -> Self {
+        Self::at(format!("{}/push/browser-1", server.uri()))
     }
 
     fn decrypt(&self, request: &Request) -> Value {
@@ -76,33 +90,38 @@ impl Browser {
     }
 }
 
-fn app(vapid: &(String, String)) -> Application {
+fn app_with<const N: usize>(vapid: &Vapid, envs: [(&str, &str); N]) -> Application {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_providers(|providers| {
             providers.add(WebPushServiceProvider);
         })
-        .with_envs([
-            ("WEBPUSH_VAPID_PRIVATE_KEY", vapid.0.as_str()),
-            ("WEBPUSH_VAPID_PUBLIC_KEY", vapid.1.as_str()),
-            ("WEBPUSH_SUBJECT", "mailto:ops@example.com"),
-        ])
+        .with_env("WEBPUSH_VAPID_PRIVATE_KEY", &vapid.private_key)
+        .with_env("WEBPUSH_VAPID_PUBLIC_KEY", &vapid.public_key)
+        .with_env("WEBPUSH_SUBJECT", "mailto:ops@example.com")
+        .with_envs(envs)
         .create()
 }
 
-async fn server(status: u16) -> MockServer {
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .respond_with(ResponseTemplate::new(status))
-        .mount(&server)
-        .await;
-
-    server
+fn app(vapid: &Vapid) -> Application {
+    app_with(vapid, [])
 }
 
-async fn send(app: Application, subscription: Subscription, message: WebPushMessage) -> laravel::Result<()> {
+async fn push_service_answers(server: &MockServer, response: ResponseTemplate, expected_requests: u64) {
+    Mock::given(method("POST"))
+        .respond_with(response)
+        .expect(expected_requests)
+        .mount(server)
+        .await;
+}
+
+async fn push_service_accepts(server: &MockServer, expected_requests: u64) {
+    push_service_answers(server, ResponseTemplate::new(201), expected_requests).await;
+}
+
+async fn send(app: Application, subscription: &Subscription, message: WebPushMessage) -> laravel::Result<()> {
     let user = User {
-        subscription: Some(subscription),
+        subscription: Some(subscription.clone()),
     };
 
     app.scope(async || notification::to(&user).send(Push(message)).await)
@@ -113,11 +132,19 @@ fn header<'a>(request: &'a Request, name: &str) -> Option<&'a str> {
     request.headers.get(name).map(|value| value.to_str().unwrap())
 }
 
+fn web_push_error(error: &laravel::Error) -> &WebPushError {
+    error
+        .chain()
+        .find_map(|source| source.downcast_ref())
+        .unwrap_or_else(|| panic!("no WebPushError in {error:?}"))
+}
+
 #[tokio::test]
-async fn it_sends_the_encrypted_payload_signed_with_vapid() {
-    let server = server(201).await;
+async fn sends_the_encrypted_payload_signed_with_vapid() {
+    let server = MockServer::start().await;
+    push_service_accepts(&server, 1).await;
     let browser = Browser::new(&server);
-    let vapid = vapid_keys();
+    let vapid = Vapid::generate();
     let message = WebPushMessage::new("Invoice paid")
         .body("Invoice #42 is paid.")
         .icon("/icons/invoice.png")
@@ -129,10 +156,9 @@ async fn it_sends_the_encrypted_payload_signed_with_vapid() {
         .topic("invoice-42")
         .ttl(3600);
 
-    send(app(&vapid), browser.subscription.clone(), message).await.unwrap();
+    send(app(&vapid), &browser.subscription, message).await.unwrap();
 
     let requests = server.received_requests().await.unwrap();
-    assert_eq!(requests.len(), 1);
     let request = &requests[0];
     assert_eq!(request.url.path(), "/push/browser-1");
     assert_eq!(header(request, "ttl"), Some("3600"));
@@ -153,12 +179,11 @@ async fn it_sends_the_encrypted_payload_signed_with_vapid() {
         })
     );
 
-    let authorization = header(request, "authorization").unwrap();
-    let (jwt, public_key) = authorization
-        .strip_prefix("vapid t=")
-        .and_then(|rest| rest.split_once(", k="))
+    let (jwt, public_key) = header(request, "authorization")
+        .and_then(|value| value.strip_prefix("vapid t="))
+        .and_then(|value| value.split_once(", k="))
         .unwrap();
-    assert_eq!(public_key, vapid.1);
+    assert_eq!(public_key, vapid.public_key);
     let claims: Value =
         serde_json::from_slice(&URL_SAFE_NO_PAD.decode(jwt.split('.').nth(1).unwrap()).unwrap()).unwrap();
     assert_eq!(
@@ -169,134 +194,248 @@ async fn it_sends_the_encrypted_payload_signed_with_vapid() {
 }
 
 #[tokio::test]
-async fn messages_without_their_own_ttl_use_the_configured_ttl() {
-    let server = server(201).await;
+async fn a_message_without_its_own_ttl_uses_webpush_ttl() {
+    let server = MockServer::start().await;
+    push_service_accepts(&server, 1).await;
     let browser = Browser::new(&server);
 
     send(
-        app(&vapid_keys()),
-        browser.subscription.clone(),
+        app_with(&Vapid::generate(), [("WEBPUSH_TTL", "60")]),
+        &browser.subscription,
         WebPushMessage::new("Hi"),
     )
     .await
     .unwrap();
 
     let requests = server.received_requests().await.unwrap();
-    assert_eq!(header(&requests[0], "ttl"), Some("2419200"));
+    assert_eq!(header(&requests[0], "ttl"), Some("60"));
     assert_eq!(header(&requests[0], "urgency"), None);
     assert_eq!(browser.decrypt(&requests[0]), json!({ "title": "Hi" }));
 }
 
 #[tokio::test]
-async fn a_gone_subscription_fails_with_subscription_gone() {
-    let server = server(410).await;
-    let browser = Browser::new(&server);
-
-    let error = send(
-        app(&vapid_keys()),
-        browser.subscription.clone(),
-        WebPushMessage::new("Hi"),
-    )
-    .await
-    .unwrap_err();
-
-    assert!(
-        error.chain().any(|source| matches!(
-            source.downcast_ref(),
-            Some(WebPushError::SubscriptionGone { status: 410 })
-        )),
-        "{error}"
-    );
-    assert!(!format!("{error} {error:?}").contains("/push/browser-1"), "{error:?}");
-}
-
-#[tokio::test]
-async fn other_refusals_name_the_status_and_reply() {
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .respond_with(ResponseTemplate::new(400).set_body_string("UnauthorizedRegistration"))
-        .mount(&server)
-        .await;
-    let browser = Browser::new(&server);
-
-    let error = send(
-        app(&vapid_keys()),
-        browser.subscription.clone(),
-        WebPushMessage::new("Hi"),
-    )
-    .await
-    .unwrap_err()
-    .to_string();
-
-    assert!(
-        error.contains("the push service refused the message with HTTP 400: UnauthorizedRegistration"),
-        "{error}"
-    );
-}
-
-#[tokio::test]
 async fn queued_messages_reach_the_push_service_from_the_worker() {
-    let server = server(201).await;
+    let server = MockServer::start().await;
+    push_service_accepts(&server, 1).await;
     let browser = Browser::new(&server);
     let user = User {
         subscription: Some(browser.subscription.clone()),
     };
 
-    app(&vapid_keys())
+    app(&Vapid::generate())
         .scope(async || {
             notification::to(&user)
                 .queue(Push(WebPushMessage::new("Hi")))
                 .on_connection("sync")
                 .await
-                .unwrap();
         })
-        .await;
+        .await
+        .unwrap();
 
     let requests = server.received_requests().await.unwrap();
     assert_eq!(browser.decrypt(&requests[0]), json!({ "title": "Hi" }));
 }
 
 #[tokio::test]
-async fn a_public_key_that_does_not_match_the_private_key_stops_the_boot() {
-    let (private_key, _) = vapid_keys();
-    let (_, other_public_key) = vapid_keys();
-
-    let error = app(&(private_key, other_public_key))
-        .boot()
-        .await
-        .expect_err("booting should fail")
-        .to_string();
-
-    assert!(error.contains("doesn't match"), "{error}");
-}
-
-async fn rejection(message: WebPushMessage) -> String {
-    let server = server(201).await;
+async fn a_gone_subscription_fails_with_subscription_gone() {
+    let server = MockServer::start().await;
+    push_service_answers(&server, ResponseTemplate::new(410), 1).await;
     let browser = Browser::new(&server);
 
-    let error = send(app(&vapid_keys()), browser.subscription.clone(), message)
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(
-        server.received_requests().await.unwrap().is_empty(),
-        "nothing reaches the push service"
-    );
+    let error = send(
+        app(&Vapid::generate()),
+        &browser.subscription,
+        WebPushMessage::new("Hi"),
+    )
+    .await
+    .unwrap_err();
 
-    error
+    assert_matches!(web_push_error(&error), WebPushError::SubscriptionGone { status: 410 });
+    assert!(!format!("{error:#} {error:?}").contains("/push/browser-1"), "{error:?}");
 }
 
 #[tokio::test]
-async fn check_rejects_messages_push_services_would_refuse() {
-    let error = rejection(WebPushMessage::new(" ")).await;
-    assert!(error.contains("the title is empty"), "{error}");
+async fn another_refusal_names_the_status_and_reply() {
+    let server = MockServer::start().await;
+    let refused = ResponseTemplate::new(400).set_body_string("UnauthorizedRegistration");
+    push_service_answers(&server, refused, 1).await;
+    let browser = Browser::new(&server);
 
-    let error = rejection(WebPushMessage::new("Hi").body("x".repeat(3100))).await;
-    assert!(error.contains("bytes; push services allow 3052"), "{error}");
+    let error = send(
+        app(&Vapid::generate()),
+        &browser.subscription,
+        WebPushMessage::new("Hi"),
+    )
+    .await
+    .unwrap_err();
 
-    let error = rejection(WebPushMessage::new("Hi").topic("not a topic!")).await;
-    assert!(error.contains("the topic `not a topic!` isn't"), "{error}");
+    assert_matches!(
+        web_push_error(&error),
+        WebPushError::Rejected { status: 400, body } if body == "UnauthorizedRegistration"
+    );
+}
 
-    let error = rejection(WebPushMessage::new("Hi").renotify()).await;
-    assert!(error.contains("renotifies without a tag"), "{error}");
+#[tokio::test]
+async fn an_unreachable_push_service_fails_without_revealing_the_endpoint() {
+    // wiremock pools its servers, so a dropped `MockServer` keeps listening; a released port doesn't...
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let endpoint = format!("http://127.0.0.1:{port}/push/browser-1");
+    let browser = Browser::at(endpoint);
+
+    let error = send(
+        app(&Vapid::generate()),
+        &browser.subscription,
+        WebPushMessage::new("Hi"),
+    )
+    .await
+    .unwrap_err();
+
+    assert_matches!(web_push_error(&error), WebPushError::Unreachable { timed_out: false });
+    assert!(!format!("{error:#} {error:?}").contains("/push/browser-1"), "{error:?}");
+}
+
+#[tokio::test]
+async fn sending_without_a_private_key_fails() {
+    let server = MockServer::start().await;
+    push_service_accepts(&server, 0).await;
+    let browser = Browser::new(&server);
+    let app = Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_providers(|providers| {
+            providers.add(WebPushServiceProvider);
+        })
+        .with_env("WEBPUSH_SUBJECT", "mailto:ops@example.com")
+        .create();
+
+    let error = send(app, &browser.subscription, WebPushMessage::new("Hi"))
+        .await
+        .unwrap_err();
+
+    assert_matches!(web_push_error(&error), WebPushError::MissingPrivateKey);
+}
+
+#[tokio::test]
+async fn sending_without_a_subject_fails() {
+    let server = MockServer::start().await;
+    push_service_accepts(&server, 0).await;
+    let browser = Browser::new(&server);
+
+    let error = send(
+        app_with(&Vapid::generate(), [("WEBPUSH_SUBJECT", "")]),
+        &browser.subscription,
+        WebPushMessage::new("Hi"),
+    )
+    .await
+    .unwrap_err();
+
+    assert_matches!(web_push_error(&error), WebPushError::MissingSubject);
+}
+
+#[tokio::test]
+async fn a_subscription_with_malformed_keys_fails_to_encrypt() {
+    let server = MockServer::start().await;
+    push_service_accepts(&server, 0).await;
+    let subscription = Subscription::new(format!("{}/push/browser-1", server.uri()), "not-a-key", "not-a-secret");
+
+    let error = send(app(&Vapid::generate()), &subscription, WebPushMessage::new("Hi"))
+        .await
+        .unwrap_err();
+
+    assert_matches!(web_push_error(&error), WebPushError::Encryption(_));
+}
+
+#[tokio::test]
+async fn a_public_key_from_another_pair_stops_the_boot() {
+    let vapid = Vapid {
+        public_key: Vapid::generate().public_key,
+        ..Vapid::generate()
+    };
+
+    let error = app(&vapid).boot().await.unwrap_err();
+
+    assert_matches!(web_push_error(&error), WebPushError::KeyMismatch);
+}
+
+#[tokio::test]
+async fn a_private_key_that_is_not_a_key_stops_the_boot() {
+    let app = app_with(&Vapid::generate(), [("WEBPUSH_VAPID_PRIVATE_KEY", "not-a-key")]);
+
+    let error = app.boot().await.unwrap_err();
+
+    assert_matches!(web_push_error(&error), WebPushError::InvalidPrivateKey(_));
+}
+
+async fn rejection(message: WebPushMessage) -> Vec<String> {
+    let server = MockServer::start().await;
+    push_service_accepts(&server, 0).await;
+    let browser = Browser::new(&server);
+
+    let error = send(app(&Vapid::generate()), &browser.subscription, message)
+        .await
+        .unwrap_err();
+
+    match web_push_error(&error) {
+        WebPushError::InvalidMessage { problems } => problems.clone(),
+        other => panic!("expected an invalid message, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn check_rejects_an_empty_title() {
+    assert_eq!(rejection(WebPushMessage::new(" ")).await, ["the title is empty"]);
+}
+
+#[tokio::test]
+async fn check_rejects_a_payload_over_3052_bytes() {
+    assert_matches!(
+        rejection(WebPushMessage::new("Hi").body("x".repeat(3100))).await.as_slice(),
+        [problem] if problem.ends_with("bytes; push services allow 3052")
+    );
+}
+
+#[tokio::test]
+async fn check_rejects_a_topic_that_is_not_url_safe_base64() {
+    assert_eq!(
+        rejection(WebPushMessage::new("Hi").topic("not a topic!")).await,
+        ["the topic `not a topic!` isn't at most 32 URL-safe base64 characters"]
+    );
+}
+
+#[tokio::test]
+async fn check_rejects_renotify_without_a_tag() {
+    assert_eq!(
+        rejection(WebPushMessage::new("Hi").renotify()).await,
+        ["it renotifies without a tag; browsers refuse `renotify` without one"]
+    );
+}
+
+#[test]
+fn debug_output_hides_the_private_key_and_endpoint() {
+    let config = WebPushConfig::from_env(&laravel::config::Env::from_iter([(
+        "WEBPUSH_VAPID_PRIVATE_KEY",
+        "secret-key",
+    )]));
+    let subscription = Subscription::new("https://push.example.com/secret-endpoint", "p256dh", "auth");
+
+    for output in [
+        format!("{config:?}"),
+        format!("{subscription:?}"),
+        format!("{:?}", VapidPrivateKey::new("secret-key")),
+    ] {
+        assert!(!output.contains("secret"), "{output}");
+    }
+}
+
+#[test]
+fn public_types_are_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+
+    assert_send_sync::<WebPushMessage>();
+    assert_send_sync::<Subscription>();
+    assert_send_sync::<WebPushConfig>();
+    assert_send_sync::<WebPushError>();
 }

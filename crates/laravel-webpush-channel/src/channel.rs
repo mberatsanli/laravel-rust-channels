@@ -36,14 +36,16 @@ impl WebPush {
     async fn send(subscription: Subscription, message: WebPushMessage) -> laravel::Result<()> {
         let request = PushRequest::new(laravel::config().section::<WebPushConfig>(), &subscription, &message)?;
 
-        // The endpoint is a capability URL, so no error may hold the HTTP client's error, which
-        // names it...
+        // The endpoint is a capability URL, so the error keeps only what the HTTP client's error
+        // says about time, never the error itself, which names the URL...
         let response = client::post(request.endpoint)
             .headers(request.headers)
             .body(request.body, "application/octet-stream")
             .send()
             .await
-            .map_err(|_| WebPushError::Unreachable)?;
+            .map_err(|error| WebPushError::Unreachable {
+                timed_out: error.is_timeout(),
+            })?;
         if response.successful() {
             return Ok(());
         }

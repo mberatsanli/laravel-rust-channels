@@ -65,7 +65,7 @@ impl fmt::Debug for WebPushConfig {
 ///
 /// assert_eq!(format!("{key:?}"), "VapidPrivateKey([redacted])");
 /// ```
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct VapidPrivateKey(String);
 
 impl VapidPrivateKey {

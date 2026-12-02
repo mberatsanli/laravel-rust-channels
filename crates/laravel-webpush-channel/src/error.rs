@@ -27,7 +27,7 @@ pub enum WebPushError {
 
     /// The VAPID private key isn't a URL-safe base64 P-256 key.
     #[error("`WEBPUSH_VAPID_PRIVATE_KEY` isn't a URL-safe base64 P-256 private key")]
-    InvalidPrivateKey,
+    InvalidPrivateKey(#[source] Box<dyn StdError + Send + Sync>),
 
     /// The public key in the configuration doesn't belong to the private key.
     #[error(
@@ -63,7 +63,11 @@ pub enum WebPushError {
         body: String,
     },
 
-    /// No response arrived from the push service.
-    #[error("couldn't reach the push service")]
-    Unreachable,
+    /// No response arrived from the push service. The HTTP client's error isn't kept, because it
+    /// names the subscription's endpoint.
+    #[error("couldn't reach the push service{}", if *.timed_out { " in time" } else { "" })]
+    Unreachable {
+        /// Whether the request ran out of time rather than failing to connect.
+        timed_out: bool,
+    },
 }

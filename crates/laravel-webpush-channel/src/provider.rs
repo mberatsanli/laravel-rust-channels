@@ -17,6 +17,7 @@ use crate::{VapidPrivateKey, WebPushConfig, WebPushError};
 ///     providers.add(WebPushServiceProvider);
 /// });
 /// ```
+#[derive(Debug, Clone, Copy, Default)]
 pub struct WebPushServiceProvider;
 
 impl ServiceProvider for WebPushServiceProvider {
@@ -46,5 +47,6 @@ fn check_keys(config: &WebPushConfig) -> Result<(), WebPushError> {
 }
 
 pub(crate) fn signer(private_key: &VapidPrivateKey) -> Result<PartialVapidSignatureBuilder, WebPushError> {
-    VapidSignatureBuilder::from_base64_no_sub(private_key.expose()).map_err(|_| WebPushError::InvalidPrivateKey)
+    VapidSignatureBuilder::from_base64_no_sub(private_key.expose())
+        .map_err(|error| WebPushError::InvalidPrivateKey(Box::new(error)))
 }

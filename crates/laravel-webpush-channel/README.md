@@ -1,6 +1,6 @@
 # laravel-webpush-channel
 
-Community notification channel for [Laravel for Rust](https://github.com/laravel/rust-framework): send browser push notifications with the Web Push protocol and VAPID. Payloads are encrypted (`aes128gcm`) and signed with [`web-push`](https://crates.io/crates/web-push) 0.11.0, then sent through the framework's HTTP client.
+Community notification channel for [Laravel for Rust](https://github.com/laravel/rust-framework) that sends browser push notifications with the Web Push protocol and VAPID. Payloads are encrypted (`aes128gcm`) and signed with [`web-push`](https://crates.io/crates/web-push) 0.11, then sent through the framework's HTTP client.
 
 ## Installation
 
@@ -10,11 +10,13 @@ cargo add laravel-webpush-channel
 
 Register the provider in `src/app.rs`:
 
-```rust
-Application::configure()
-    .with_providers(|providers| {
-        providers.add(laravel_webpush_channel::WebPushServiceProvider);
-    })
+```rust,no_run
+use laravel::Application;
+use laravel_webpush_channel::WebPushServiceProvider;
+
+Application::configure().with_providers(|providers| {
+    providers.add(WebPushServiceProvider);
+});
 ```
 
 ## Configuration
@@ -26,28 +28,30 @@ Application::configure()
 | `WEBPUSH_SUBJECT` | Who push services may contact, as in `mailto:ops@example.com` | None |
 | `WEBPUSH_TTL` | Seconds a push service keeps a message for an offline browser | `2419200` (28 days) |
 
-Generate a key pair with `npx web-push generate-vapid-keys`. When both keys are set, the application won't boot if the public key doesn't belong to the private key.
+Generate a key pair with `npx web-push generate-vapid-keys`. The application won't boot when the private key isn't a valid key, or when the public key doesn't belong to it.
 
-## Routing
+## Sending
 
-Store the browser's `PushSubscription.toJSON()` and deserialize it into a `Subscription`:
+Store the browser's `PushSubscription.toJSON()` and deserialize it into a [`Subscription`]. A notification builds the message with a `#[via(WebPush)]` method:
 
 ```rust
+use laravel::notification;
 use laravel::notification::Receives;
-use laravel_webpush_channel::{Subscription, WebPush};
+use laravel_webpush_channel::{Action, Subscription, Urgency, WebPush, WebPushMessage};
+
+pub struct User {
+    pub push_subscription: Option<String>,
+}
 
 impl Receives<WebPush> for User {
     fn route(&self) -> Option<Subscription> {
         serde_json::from_str(self.push_subscription.as_deref()?).ok()
     }
 }
-```
 
-## Sending
-
-```rust
-use laravel::notification;
-use laravel_webpush_channel::{Action, Urgency, WebPush, WebPushMessage};
+pub struct InvoicePaid {
+    pub invoice_id: i64,
+}
 
 #[notification]
 impl InvoicePaid {
@@ -73,20 +77,48 @@ self.addEventListener('push', (event) => {
 });
 ```
 
-Before anything is sent, the channel rejects an empty title, payloads over 3,052 bytes, `renotify` without a `tag`, and topics that aren't at most 32 URL-safe base64 characters, with a `WebPushError::InvalidMessage`.
+Before anything is sent, the channel rejects an empty title, payloads over 3,052 bytes, `renotify` without a `tag`, and topics that aren't at most 32 URL-safe base64 characters, with [`WebPushError::InvalidMessage`].
 
-When the push service answers `404` or `410`, the browser dropped the subscription and the send fails with `WebPushError::SubscriptionGone`; find it in the error's chain and delete the subscription.
+When the push service answers `404` or `410`, the browser dropped the subscription and the send fails with [`WebPushError::SubscriptionGone`]. Find it in the error's chain and delete the subscription:
+
+```rust
+use laravel_webpush_channel::WebPushError;
+
+fn is_gone(error: &laravel::Error) -> bool {
+    error
+        .chain()
+        .any(|source| matches!(source.downcast_ref(), Some(WebPushError::SubscriptionGone { .. })))
+}
+```
 
 ## Testing
 
+The framework's notification fake records the message instead of sending it:
+
 ```rust
-let notifications = notification::fake();
+# use laravel::notification;
+# use laravel::notification::Receives;
+# use laravel_webpush_channel::{Subscription, WebPush, WebPushMessage};
+# pub struct User { pub push_subscription: Option<Subscription> }
+# impl Receives<WebPush> for User {
+#     fn route(&self) -> Option<Subscription> { self.push_subscription.clone() }
+# }
+# pub struct InvoicePaid { pub invoice_id: i64 }
+# #[notification]
+# impl InvoicePaid {
+#     #[via(WebPush)]
+#     fn web_push(&self, _user: &User) -> WebPushMessage { WebPushMessage::new("Invoice paid") }
+# }
+async fn paying_an_invoice_notifies_the_browser(user: &User) -> laravel::Result<()> {
+    let notifications = notification::fake();
 
-notification::to(&user).send(InvoicePaid { invoice_id: 42 }).await?;
+    notification::to(user).send(InvoicePaid { invoice_id: 42 }).await?;
 
-notifications.assert_sent_to_where::<InvoicePaid>(&user, |sent| {
-    sent.message::<WebPush>().is_some_and(|message| message.title == "Invoice paid")
-});
+    notifications.assert_sent_to_where::<InvoicePaid>(user, |sent| {
+        sent.message::<WebPush>().is_some_and(|message| message.title == "Invoice paid")
+    });
+    Ok(())
+}
 ```
 
 ## License
