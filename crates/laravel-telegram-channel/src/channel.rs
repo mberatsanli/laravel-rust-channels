@@ -2,6 +2,7 @@ use laravel::notification;
 use teloxide_core::payloads::SendMessageSetters as _;
 use teloxide_core::prelude::Requester as _;
 use teloxide_core::types::{LinkPreviewOptions, ParseMode as TeloxideParseMode};
+use teloxide_core::{ApiError, RequestError};
 
 use crate::message::ParseMode;
 use crate::provider::Bots;
@@ -64,12 +65,39 @@ impl Telegram {
             });
         }
 
-        request.await.map_err(|error| TelegramError::Request(Box::new(error)))?;
+        request.await.map_err(failed)?;
 
         Ok(())
     }
 
     fn check(message: &TelegramMessage) -> laravel::Result<()> {
         Ok(message.check()?)
+    }
+}
+
+fn failed(error: RequestError) -> TelegramError {
+    match error {
+        // teloxide drops Telegram's status code, so a reason it doesn't recognize might be a
+        // passing server error...
+        RequestError::Api(ApiError::Unknown(_)) => TelegramError::Request(Box::new(error)),
+        RequestError::Api(refusal) => TelegramError::Rejected {
+            reason: refusal.to_string(),
+        },
+        RequestError::MigrateToChatId(chat_id) => TelegramError::ChatMigrated { chat_id: chat_id.0 },
+        _ => TelegramError::Request(Box::new(error)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::assert_matches;
+
+    use super::*;
+
+    #[test]
+    fn a_reason_teloxide_does_not_recognize_may_be_a_passing_server_error() {
+        let error = RequestError::Api(ApiError::Unknown("Internal Server Error".to_owned()));
+
+        assert_matches!(failed(error), TelegramError::Request(_));
     }
 }

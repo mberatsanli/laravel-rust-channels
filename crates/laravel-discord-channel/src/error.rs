@@ -8,10 +8,15 @@ use core::error::Error as StdError;
 /// ```
 /// use laravel_discord_channel::DiscordError;
 ///
-/// fn is_invalid(error: &laravel::Error) -> bool {
-///     error
-///         .chain()
-///         .any(|source| matches!(source.downcast_ref(), Some(DiscordError::InvalidMessage { .. })))
+/// const UNKNOWN_WEBHOOK: u64 = 10015;
+///
+/// fn webhook_is_gone(error: &laravel::Error) -> bool {
+///     error.chain().any(|source| {
+///         matches!(
+///             source.downcast_ref(),
+///             Some(DiscordError::Rejected { code: Some(UNKNOWN_WEBHOOK), .. })
+///         )
+///     })
 /// }
 /// ```
 #[derive(Debug, thiserror::Error)]
@@ -40,8 +45,25 @@ pub enum DiscordError {
         problems: Vec<String>,
     },
 
-    /// Discord refused the message or couldn't be reached. twilight's errors name the status
-    /// and Discord's reply, never a webhook's token.
+    /// Discord refused the message with a `4xx` status other than `408`, `409`, and `429`, such
+    /// as for a deleted webhook or a channel the bot can't see. Sending it again fails the same
+    /// way.
+    #[error("Discord refused the message")]
+    Rejected {
+        /// The response's status. A bot request after a `401` fails with `401` without reaching
+        /// Discord, because the client stops using a token Discord refused.
+        status: u16,
+        /// Discord's JSON error code, such as `10015` for an unknown webhook, when its reply has
+        /// one.
+        code: Option<u64>,
+        /// The Discord client's error, which quotes Discord's reply but never a webhook's token.
+        #[source]
+        source: Box<dyn StdError + Send + Sync>,
+    },
+
+    /// The request failed in a way that sending again may fix: Discord couldn't be reached in
+    /// 10 seconds, or answered with a server error. twilight's errors name the status and
+    /// Discord's reply, never a webhook's token.
     #[error("couldn't send the Discord message")]
     Request(#[source] Box<dyn StdError + Send + Sync>),
 }

@@ -191,23 +191,140 @@ async fn queued_messages_reach_discord_from_the_worker() {
         .unwrap();
 }
 
-#[tokio::test]
-async fn a_refusal_fails_the_send_without_revealing_the_webhook_token() {
-    let server = MockServer::start().await;
+async fn discord_refuses(server: &MockServer, status: u16, body: Value, expected_requests: u64) {
     Mock::given(method("POST"))
-        .respond_with(ResponseTemplate::new(404).set_body_json(json!({ "message": "Unknown Webhook", "code": 10015 })))
-        .expect(1)
-        .mount(&server)
+        .respond_with(ResponseTemplate::new(status).set_body_json(body))
+        .expect(expected_requests)
+        .mount(server)
         .await;
+}
 
-    let error = send(app(&server), Route::webhook(WEBHOOK), DiscordMessage::new("Ping"))
-        .await
-        .unwrap_err();
+async fn refusal(route: Route, status: u16, body: Value) -> laravel::Error {
+    let server = MockServer::start().await;
+    discord_refuses(&server, status, body, 1).await;
+    let app = app_with(&server, [("DISCORD_BOT_TOKEN", "bot-secret")]);
 
-    assert_matches!(discord_error(&error), DiscordError::Request(_));
+    send(app, route, DiscordMessage::new("Ping")).await.unwrap_err()
+}
+
+#[tokio::test]
+async fn a_deleted_webhook_is_rejected_without_revealing_the_webhook_token() {
+    let error = refusal(
+        Route::webhook(WEBHOOK),
+        404,
+        json!({ "message": "Unknown Webhook", "code": 10015 }),
+    )
+    .await;
+
+    assert_matches!(
+        discord_error(&error),
+        DiscordError::Rejected {
+            status: 404,
+            code: Some(10015),
+            ..
+        }
+    );
     let reported = format!("{error:#} {error:?}");
     assert!(reported.contains("Unknown Webhook"), "{reported}");
     assert!(!reported.contains("webhook-token"), "{reported}");
+}
+
+#[tokio::test]
+async fn a_deleted_channel_is_rejected() {
+    let error = refusal(
+        Route::channel(987),
+        404,
+        json!({ "message": "Unknown Channel", "code": 10003 }),
+    )
+    .await;
+
+    assert_matches!(
+        discord_error(&error),
+        DiscordError::Rejected {
+            status: 404,
+            code: Some(10003),
+            ..
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_channel_the_bot_cannot_see_is_rejected() {
+    let error = refusal(
+        Route::channel(987),
+        403,
+        json!({ "message": "Missing Access", "code": 50001 }),
+    )
+    .await;
+
+    assert_matches!(
+        discord_error(&error),
+        DiscordError::Rejected {
+            status: 403,
+            code: Some(50001),
+            ..
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_field_discord_refuses_is_rejected() {
+    let error = refusal(
+        Route::webhook(WEBHOOK),
+        400,
+        json!({
+            "message": "Invalid Form Body",
+            "code": 50035,
+            "errors": { "embeds": { "0": { "url": { "_errors": [{ "code": "URL_TYPE_INVALID_URL", "message": "Not a well formed URL." }] } } } },
+        }),
+    )
+    .await;
+
+    assert_matches!(
+        discord_error(&error),
+        DiscordError::Rejected {
+            status: 400,
+            code: Some(50035),
+            ..
+        }
+    );
+    assert!(format!("{error:#}").contains("Not a well formed URL."), "{error:#}");
+}
+
+#[tokio::test]
+async fn a_revoked_bot_token_is_rejected_and_not_sent_again() {
+    let server = MockServer::start().await;
+    discord_refuses(&server, 401, json!({ "message": "401: Unauthorized", "code": 0 }), 1).await;
+    let app = app_with(&server, [("DISCORD_BOT_TOKEN", "bot-secret")]);
+    let team = Team {
+        discord: Some(Route::channel(987)),
+    };
+
+    let errors = app
+        .scope(async || {
+            let first = notification::to(&team).send(Deliver(DiscordMessage::new("Ping"))).await;
+            let second = notification::to(&team).send(Deliver(DiscordMessage::new("Ping"))).await;
+            [first.unwrap_err(), second.unwrap_err()]
+        })
+        .await;
+
+    for error in &errors {
+        assert_matches!(discord_error(error), DiscordError::Rejected { status: 401, .. });
+    }
+}
+
+#[tokio::test]
+async fn a_timeout_or_a_server_error_is_a_request_error_that_sending_again_may_fix() {
+    for (status, message) in [(408, "408: Request Timeout"), (502, "502: Bad Gateway")] {
+        let error = refusal(
+            Route::webhook(WEBHOOK),
+            status,
+            json!({ "message": message, "code": 0 }),
+        )
+        .await;
+
+        assert_matches!(discord_error(&error), DiscordError::Request(_), "HTTP {status}");
+    }
 }
 
 #[tokio::test]

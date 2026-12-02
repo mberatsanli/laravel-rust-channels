@@ -32,5 +32,6 @@ Notifications themselves are the framework's: read its `notifications.md` (Packa
 - `username` and `avatar_url` only apply to webhooks; a bot posts as itself.
 - Mentions in content ping (`@everyone`, `@here`, `<@id>`). Strip them from user-supplied text, or put that text in an embed.
 - Keep content within 2,000 characters and embeds within Discord's limits; `sending.md` lists them.
+- Discord's refusals are `DiscordError::Rejected { status, code, .. }`, such as code `10015` for a deleted webhook; only `Request` may succeed when sent again. A queued send retries refusals too and can't tell you which route failed, so to clear a deleted webhook, send with `send`, one notifiable at a time, from your own job.
 - A webhook URL and the bot token are secrets. Never log, print, or hard-code them, and store webhook URLs encrypted. A queued notification stores a webhook route's URL in the job payload.
 - Test with `notification::fake()` and `sent.message::<Discord>()`. To test the request, point `DISCORD_API_PROXY` at a local mock server's address with `DISCORD_API_PROXY_HTTP=true`. Tests never call `discord.com`.

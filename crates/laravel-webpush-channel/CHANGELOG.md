@@ -9,6 +9,7 @@ Documentation only. The API and behavior are the same as in 0.1.0.
 - Guides in `docs/`, shipped in the crate so they match the installed version: installation and configuration, writing messages, routing notifications, subscriptions and the service worker, failures and errors, and testing. Their Rust examples compile as doctests.
 - An Agent Skill in `skills/laravel-webpush-channel/`, also shipped in the crate, that points coding agents at the installed guides with `scripts/docs-path.sh`. Install it with `npx skills add sanlilab/laravel-rust-channels --skill laravel-webpush-channel`.
 - The README is now a short front page that links each guide.
+- The errors guide says, for each `WebPushError`, whether sending the same message again can succeed. It also says that a queued delivery retries every error, `SubscriptionGone` and a `4xx` `Rejected` included, because the framework gives a package channel no supported way to end its delivery at the first attempt without putting the endpoint in the error.
 
 ## 0.1.0 (2026-12-02)
 

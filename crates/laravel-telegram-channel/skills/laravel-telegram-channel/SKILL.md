@@ -32,5 +32,6 @@ Notifications themselves are the framework's: read its `notifications.md` (Packa
 - The channel sends text only. Don't look for photo, document, or poll support.
 - With `.html()` or `.markdown_v2()`, escape every inserted value: `&`, `<`, `>` for HTML, and every MarkdownV2 special character with a backslash. Unescaped text fails with `can't parse entities`. Prefer HTML.
 - Keep text within 4,096 characters, markup included, and callback data within 1 to 64 bytes.
+- Telegram's refusals are `TelegramError::Rejected { reason }` and `ChatMigrated { chat_id }`; only `Request` may succeed when sent again. A queued send retries refusals too and can't tell you which chat failed, so to clear a blocked user's chat ID, send with `send`, one user at a time, from your own job.
 - Never log, print, or hard-code a bot token, and store per-route tokens encrypted. A queued notification stores a route's token in the job payload.
 - Test with `notification::fake()` and `sent.message::<Telegram>()`. To test the request, point `TELEGRAM_API_URL` at a local mock server. Tests never call `api.telegram.org`.

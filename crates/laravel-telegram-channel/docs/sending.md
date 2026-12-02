@@ -104,7 +104,7 @@ The fields are public, so tests can read them. `link_preview` is `true` unless y
 <a name="formatting"></a>
 ## Formatting
 
-Without a parse mode, Telegram shows the text exactly as written. With one, Telegram reads markup in the text, and it refuses a message whose markup it can't parse: the send fails with `TelegramError::Request`, and Telegram's description says `can't parse entities`. The channel doesn't escape anything for you, so escape every value you insert into formatted text.
+Without a parse mode, Telegram shows the text exactly as written. With one, Telegram reads markup in the text, and it refuses a message whose markup it can't parse: the send fails with `TelegramError::Rejected`, whose `reason` says `can't parse entities`. The channel doesn't escape anything for you, so escape every value you insert into formatted text.
 
 <a name="html"></a>
 ### HTML

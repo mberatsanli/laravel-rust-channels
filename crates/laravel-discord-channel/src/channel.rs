@@ -1,4 +1,6 @@
 use laravel::notification;
+use twilight_http::api_error::ApiError;
+use twilight_http::error::ErrorType;
 use twilight_model::channel::message::embed::{
     Embed as TwilightEmbed, EmbedAuthor, EmbedField, EmbedFooter, EmbedImage, EmbedThumbnail,
 };
@@ -102,7 +104,28 @@ async fn execute_webhook(
 }
 
 fn failed(error: twilight_http::Error) -> DiscordError {
-    DiscordError::Request(Box::new(error))
+    let (status, code) = match error.kind() {
+        ErrorType::Response { status, error, .. } if is_refusal(status.get()) => (
+            status.get(),
+            match error {
+                ApiError::General(general) => Some(general.code),
+                _ => None,
+            },
+        ),
+        ErrorType::Unauthorized => (401, None),
+        _ => return DiscordError::Request(Box::new(error)),
+    };
+
+    DiscordError::Rejected {
+        status,
+        code,
+        source: Box::new(error),
+    }
+}
+
+/// A `4xx` that sending again can't change: not a timeout, a conflict, or a rate limit.
+fn is_refusal(status: u16) -> bool {
+    (400..500).contains(&status) && !matches!(status, 408 | 409 | 429)
 }
 
 impl Embed {

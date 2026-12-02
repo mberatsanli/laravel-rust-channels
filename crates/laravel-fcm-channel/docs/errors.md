@@ -38,13 +38,13 @@ fn is_misconfigured(error: &laravel::Error) -> bool {
 <a name="errors"></a>
 ## Errors
 
-| Variant | When | What to do |
-| --- | --- | --- |
-| `Credentials(source)` | The key file in `FCM_CREDENTIALS` couldn't be read or parsed, or no application default credentials were found | Fix the path or the file, as [Credentials](installation.md#credentials) describes. The source says what failed |
-| `MissingProject(source)` | `FCM_PROJECT_ID` isn't set, and the credentials don't name a project | Set `FCM_PROJECT_ID` |
-| `Token(source)` | Google refused to issue an access token for the service account, such as for a deleted or disabled key | Create a new key in the Firebase console |
-| `TokenTimedOut` | Google's token endpoint didn't answer within 30 seconds | Retry later. A [queued delivery](#queued-deliveries) retries on its own |
-| `InvalidMessage { problems }` | The message breaks a [limit](sending.md#limits-checked-before-sending). Nothing was sent | Fix the message. `problems` lists each problem |
+| Variant | When | Sending again | What to do |
+| --- | --- | --- | --- |
+| `Credentials(source)` | The key file in `FCM_CREDENTIALS` couldn't be read or parsed, or no application default credentials were found | Fails until you fix the credentials | Fix the path or the file, as [Credentials](installation.md#credentials) describes. The source says what failed |
+| `MissingProject(source)` | `FCM_PROJECT_ID` isn't set, and the credentials don't name a project | Fails until you set the project | Set `FCM_PROJECT_ID` |
+| `Token(source)` | Google refused to issue an access token for the service account, such as for a deleted or disabled key | Fails until you replace the key | Create a new key in the Firebase console |
+| `TokenTimedOut` | Google's token endpoint didn't answer within 30 seconds | May succeed | Retry later. A [queued delivery](#queued-deliveries) retries on its own |
+| `InvalidMessage { problems }` | The message breaks a [limit](sending.md#limits-checked-before-sending). Nothing was sent | Fails the same way | Fix the message. `problems` lists each problem |
 
 `Credentials` and `MissingProject` happen when the channel first loads the service account, on the first send. Once it has loaded, it keeps the account for the life of the process.
 

@@ -191,27 +191,105 @@ async fn a_notifiable_without_a_chat_is_skipped() {
         .unwrap();
 }
 
-#[tokio::test]
-async fn a_refusal_fails_the_send_without_revealing_the_token() {
-    let server = MockServer::start().await;
+async fn telegram_refuses(server: &MockServer, status: u16, body: Value) {
     Mock::given(method("POST"))
-        .respond_with(ResponseTemplate::new(400).set_body_json(json!({
+        .respond_with(ResponseTemplate::new(status).set_body_json(body))
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
+async fn refusal(status: u16, body: Value) -> laravel::Error {
+    let server = MockServer::start().await;
+    telegram_refuses(&server, status, body).await;
+
+    send(app(&server), Route::chat(1), TelegramMessage::new("Hi"))
+        .await
+        .unwrap_err()
+}
+
+#[tokio::test]
+async fn a_refusal_is_rejected_with_telegrams_reason_and_without_the_token() {
+    let error = refusal(
+        400,
+        json!({ "ok": false, "error_code": 400, "description": "Bad Request: chat not found" }),
+    )
+    .await;
+
+    assert_matches!(
+        telegram_error(&error),
+        TelegramError::Rejected { reason } if reason == "Bad Request: chat not found"
+    );
+    let reported = format!("{error:#} {error:?}");
+    assert!(!reported.contains("default-token"), "{reported}");
+}
+
+#[tokio::test]
+async fn a_bot_the_user_blocked_is_rejected() {
+    let error = refusal(
+        403,
+        json!({ "ok": false, "error_code": 403, "description": "Forbidden: bot was blocked by the user" }),
+    )
+    .await;
+
+    assert_matches!(
+        telegram_error(&error),
+        TelegramError::Rejected { reason } if reason == "Forbidden: bot was blocked by the user"
+    );
+}
+
+#[tokio::test]
+async fn a_group_that_became_a_supergroup_fails_with_the_new_chat_id() {
+    let error = refusal(
+        400,
+        json!({
             "ok": false,
             "error_code": 400,
-            "description": "Bad Request: chat not found",
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
+            "description": "Bad Request: group chat was upgraded to a supergroup chat",
+            "parameters": { "migrate_to_chat_id": -1_001_234_567_890_i64 },
+        }),
+    )
+    .await;
 
-    let error = send(app(&server), Route::chat(1), TelegramMessage::new("Hi"))
-        .await
-        .unwrap_err();
+    assert_matches!(
+        telegram_error(&error),
+        TelegramError::ChatMigrated {
+            chat_id: -1_001_234_567_890
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_rate_limit_is_a_request_error_that_sending_again_may_fix() {
+    let error = refusal(
+        429,
+        json!({
+            "ok": false,
+            "error_code": 429,
+            "description": "Too Many Requests: retry after 5",
+            "parameters": { "retry_after": 5 },
+        }),
+    )
+    .await;
 
     assert_matches!(telegram_error(&error), TelegramError::Request(_));
-    let reported = format!("{error:#} {error:?}");
-    assert!(reported.contains("chat not found"), "{reported}");
-    assert!(!reported.contains("default-token"), "{reported}");
+    assert!(format!("{error:#}").contains("Retry after 5s"), "{error:#}");
+}
+
+#[tokio::test]
+async fn an_unreachable_api_is_a_request_error() {
+    let server = MockServer::start().await;
+    let app = app_with(
+        &server,
+        [
+            ("TELEGRAM_BOT_TOKEN", "123:t"),
+            ("TELEGRAM_API_URL", "http://127.0.0.1:1"),
+        ],
+    );
+
+    let error = send(app, Route::chat(1), TelegramMessage::new("Hi")).await.unwrap_err();
+
+    assert_matches!(telegram_error(&error), TelegramError::Request(_));
 }
 
 #[tokio::test]
