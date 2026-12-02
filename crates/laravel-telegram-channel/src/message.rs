@@ -40,7 +40,7 @@ pub struct TelegramMessage {
 pub enum ParseMode {
     /// Telegram's HTML subset, as in `<b>bold</b>`.
     Html,
-    /// Telegram's MarkdownV2, as in `*bold*`.
+    /// Telegram's `MarkdownV2`, as in `*bold*`.
     MarkdownV2,
 }
 
@@ -100,7 +100,7 @@ impl TelegramMessage {
         self
     }
 
-    /// Format the text as Telegram's MarkdownV2.
+    /// Format the text as Telegram's `MarkdownV2`.
     #[must_use]
     pub fn markdown_v2(mut self) -> Self {
         self.parse_mode = Some(ParseMode::MarkdownV2);

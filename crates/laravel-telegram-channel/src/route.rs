@@ -16,13 +16,13 @@ use crate::BotToken;
 /// ```
 ///
 /// Debug output never includes the token.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Route {
     chat: Chat,
     token: Option<BotToken>,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 enum Chat {
     Id(i64),

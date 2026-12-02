@@ -26,7 +26,7 @@ use laravel::config::Section;
 #[derive(Clone, Section)]
 #[non_exhaustive]
 pub struct TelegramConfig {
-    /// The bot token from BotFather.
+    /// The bot token from `BotFather`.
     #[env("TELEGRAM_BOT_TOKEN")]
     pub bot_token: Option<BotToken>,
 
@@ -53,12 +53,12 @@ impl fmt::Debug for TelegramConfig {
 ///
 /// assert_eq!(format!("{token:?}"), "BotToken([redacted])");
 /// ```
-#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
 pub struct BotToken(String);
 
 impl BotToken {
-    /// Wrap a bot token from BotFather.
+    /// Wrap a bot token from `BotFather`.
     pub fn new(token: impl Into<String>) -> Self {
         Self(token.into())
     }

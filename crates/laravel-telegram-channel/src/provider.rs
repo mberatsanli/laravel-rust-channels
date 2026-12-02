@@ -15,6 +15,7 @@ use crate::{BotToken, TelegramConfig, TelegramError};
 ///     providers.add(TelegramServiceProvider);
 /// });
 /// ```
+#[derive(Debug, Clone, Copy, Default)]
 pub struct TelegramServiceProvider;
 
 impl ServiceProvider for TelegramServiceProvider {
@@ -27,7 +28,8 @@ impl ServiceProvider for TelegramServiceProvider {
     }
 }
 
-/// One HTTP connection pool for every bot token the application sends with.
+/// One HTTP connection pool for every bot token the application sends with. teloxide keeps its
+/// client inside a `Bot`, so `base` is a bot without a token that only lends its client...
 pub(crate) struct Bots {
     base: Bot,
     default_token: Option<BotToken>,

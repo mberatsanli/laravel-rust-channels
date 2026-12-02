@@ -1,13 +1,18 @@
 //! Feature tests for the Telegram channel against a mock Bot API.
 #![expect(
     clippy::unwrap_used,
-    reason = "a test should fail loudly when a fixture or request is broken"
+    clippy::panic,
+    reason = "test helpers are not #[test] functions, which clippy's test allowance covers, and a broken fixture should fail loudly"
 )]
+
+use std::assert_matches;
 
 use laravel::Application;
 use laravel::notification;
 use laravel::notification::Receives;
-use laravel_telegram_channel::{Button, Route, Telegram, TelegramMessage, TelegramServiceProvider};
+use laravel_telegram_channel::{
+    BotToken, Button, Route, Telegram, TelegramConfig, TelegramError, TelegramMessage, TelegramServiceProvider,
+};
 use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -22,22 +27,13 @@ impl Receives<Telegram> for User {
     }
 }
 
-struct DeployFinished {
-    text: String,
-}
+struct Deliver(TelegramMessage);
 
 #[notification]
-impl DeployFinished {
+impl Deliver {
     #[via(Telegram)]
     fn telegram(&self, _user: &User) -> TelegramMessage {
-        TelegramMessage::new(self.text.clone())
-            .html()
-            .buttons([
-                Button::url("Open", "https://example.com/deploys/42"),
-                Button::callback("Roll back", "rollback:42"),
-            ])
-            .silent()
-            .without_link_preview()
+        self.0.clone()
     }
 }
 
@@ -52,31 +48,41 @@ impl Ping {
 }
 
 fn app(server: &MockServer) -> Application {
+    app_with(server, [("TELEGRAM_BOT_TOKEN", "123:default-token")])
+}
+
+fn app_with<const N: usize>(server: &MockServer, envs: [(&str, &str); N]) -> Application {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_providers(|providers| {
             providers.add(TelegramServiceProvider);
         })
-        .with_envs([
-            ("TELEGRAM_BOT_TOKEN", "123:default-token".to_owned()),
-            ("TELEGRAM_API_URL", server.uri()),
-        ])
+        .with_env("TELEGRAM_API_URL", server.uri())
+        .with_envs(envs)
         .create()
 }
 
-fn sent_message(chat_id: i64) -> ResponseTemplate {
-    ResponseTemplate::new(200).set_body_json(json!({
-        "ok": true,
-        "result": {
-            "message_id": 1,
-            "date": 1_700_000_000,
-            "chat": { "id": chat_id, "type": "private", "first_name": "Taylor" },
-            "text": "sent",
-        },
-    }))
+fn user(route: Route) -> User {
+    User { chat: Some(route) }
 }
 
-async fn bodies(server: &MockServer) -> Vec<(String, Value)> {
+async fn telegram_accepts(server: &MockServer, expected_requests: u64) {
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "ok": true,
+            "result": {
+                "message_id": 1,
+                "date": 1_700_000_000,
+                "chat": { "id": 1, "type": "private", "first_name": "Taylor" },
+                "text": "sent",
+            },
+        })))
+        .expect(expected_requests)
+        .mount(server)
+        .await;
+}
+
+async fn sent(server: &MockServer) -> Vec<(String, Value)> {
     server
         .received_requests()
         .await
@@ -91,30 +97,34 @@ async fn bodies(server: &MockServer) -> Vec<(String, Value)> {
         .collect()
 }
 
-#[tokio::test]
-async fn it_sends_the_message_with_its_keyboard_to_the_chat() {
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .respond_with(sent_message(42))
-        .mount(&server)
-        .await;
-    let user = User {
-        chat: Some(Route::chat(42)),
-    };
+async fn send(app: Application, route: Route, message: TelegramMessage) -> laravel::Result<()> {
+    let user = user(route);
 
-    app(&server)
-        .scope(async || {
-            notification::to(&user)
-                .send(DeployFinished {
-                    text: "<b>Deploy finished</b>".into(),
-                })
-                .await
-                .unwrap();
-        })
-        .await;
+    app.scope(async || notification::to(&user).send(Deliver(message)).await)
+        .await
+}
+
+fn telegram_error(error: &laravel::Error) -> &TelegramError {
+    error.chain().find_map(|source| source.downcast_ref()).unwrap()
+}
+
+#[tokio::test]
+async fn sends_the_text_with_its_keyboard_to_the_chat() {
+    let server = MockServer::start().await;
+    telegram_accepts(&server, 1).await;
+    let message = TelegramMessage::new("<b>Deploy finished</b>")
+        .html()
+        .buttons([
+            Button::url("Open", "https://example.com/deploys/42"),
+            Button::callback("Roll back", "rollback:42"),
+        ])
+        .silent()
+        .without_link_preview();
+
+    send(app(&server), Route::chat(42), message).await.unwrap();
 
     assert_eq!(
-        bodies(&server).await,
+        sent(&server).await,
         [(
             "/bot123:default-token/SendMessage".to_owned(),
             json!({
@@ -139,22 +149,19 @@ async fn a_route_token_and_username_replace_the_defaults() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/bot456:other-token/SendMessage"))
-        .respond_with(sent_message(-1_001_234))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "ok": true,
+            "result": { "message_id": 1, "date": 1, "chat": { "id": -100, "type": "channel" } },
+        })))
         .expect(1)
         .mount(&server)
         .await;
-    let channel = User {
-        chat: Some(Route::username("@acme_status").token("456:other-token")),
-    };
 
-    app(&server)
-        .scope(async || {
-            notification::to(&channel).send(Ping).await.unwrap();
-        })
-        .await;
+    let route = Route::username("@acme_status").token("456:other-token");
+    send(app(&server), route, TelegramMessage::new("Ping")).await.unwrap();
 
     assert_eq!(
-        bodies(&server).await[0].1,
+        sent(&server).await[0].1,
         json!({ "chat_id": "@acme_status", "text": "Ping" })
     );
 }
@@ -162,39 +169,30 @@ async fn a_route_token_and_username_replace_the_defaults() {
 #[tokio::test]
 async fn queued_messages_reach_telegram_from_the_worker() {
     let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .respond_with(sent_message(7))
-        .expect(1)
-        .mount(&server)
-        .await;
-    let user = User {
-        chat: Some(Route::chat(7)),
-    };
+    telegram_accepts(&server, 1).await;
+    let user = user(Route::chat(7));
 
     app(&server)
-        .scope(async || {
-            notification::to(&user).queue(Ping).on_connection("sync").await.unwrap();
-        })
-        .await;
+        .scope(async || notification::to(&user).queue(Ping).on_connection("sync").await)
+        .await
+        .unwrap();
 
-    assert_eq!(bodies(&server).await[0].1, json!({ "chat_id": 7, "text": "Ping" }));
+    assert_eq!(sent(&server).await[0].1, json!({ "chat_id": 7, "text": "Ping" }));
 }
 
 #[tokio::test]
 async fn a_notifiable_without_a_chat_is_skipped() {
     let server = MockServer::start().await;
+    telegram_accepts(&server, 0).await;
 
     app(&server)
-        .scope(async || {
-            notification::to(&User { chat: None }).send(Ping).await.unwrap();
-        })
-        .await;
-
-    assert_eq!(bodies(&server).await, []);
+        .scope(async || notification::to(&User { chat: None }).send(Ping).await)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
-async fn telegram_errors_fail_the_send_without_the_token() {
+async fn a_refusal_fails_the_send_without_revealing_the_token() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .respond_with(ResponseTemplate::new(400).set_body_json(json!({
@@ -202,86 +200,134 @@ async fn telegram_errors_fail_the_send_without_the_token() {
             "error_code": 400,
             "description": "Bad Request: chat not found",
         })))
+        .expect(1)
         .mount(&server)
         .await;
-    let user = User {
-        chat: Some(Route::chat(1)),
-    };
 
-    let error = app(&server)
-        .scope(async || format!("{:#}", notification::to(&user).send(Ping).await.unwrap_err()))
-        .await;
+    let error = send(app(&server), Route::chat(1), TelegramMessage::new("Hi"))
+        .await
+        .unwrap_err();
 
-    assert!(error.contains("chat not found"), "{error}");
-    assert!(!error.contains("default-token"), "{error}");
-}
-
-struct Invalid(TelegramMessage);
-
-#[notification]
-impl Invalid {
-    #[via(Telegram)]
-    fn telegram(&self, _user: &User) -> TelegramMessage {
-        self.0.clone()
-    }
-}
-
-async fn rejection(message: TelegramMessage) -> String {
-    let server = MockServer::start().await;
-    let user = User {
-        chat: Some(Route::chat(1)),
-    };
-
-    let error = app(&server)
-        .scope(async || {
-            notification::to(&user)
-                .send(Invalid(message))
-                .await
-                .unwrap_err()
-                .to_string()
-        })
-        .await;
-    assert!(bodies(&server).await.is_empty(), "nothing reaches Telegram");
-
-    error
+    assert_matches!(telegram_error(&error), TelegramError::Request(_));
+    let reported = format!("{error:#} {error:?}");
+    assert!(reported.contains("chat not found"), "{reported}");
+    assert!(!reported.contains("default-token"), "{reported}");
 }
 
 #[tokio::test]
-async fn check_rejects_messages_telegram_would_refuse() {
-    let error = rejection(TelegramMessage::new("x".repeat(4097))).await;
-    assert!(
-        error.contains("the text has 4097 characters; Telegram allows 4096"),
-        "{error}"
+async fn sending_without_any_bot_token_fails() {
+    let server = MockServer::start().await;
+    telegram_accepts(&server, 0).await;
+
+    let error = send(app_with(&server, []), Route::chat(1), TelegramMessage::new("Hi"))
+        .await
+        .unwrap_err();
+
+    assert_matches!(telegram_error(&error), TelegramError::MissingToken);
+}
+
+#[tokio::test]
+async fn an_api_url_that_is_not_a_url_fails_the_send() {
+    let server = MockServer::start().await;
+    let app = app_with(
+        &server,
+        [("TELEGRAM_BOT_TOKEN", "123:t"), ("TELEGRAM_API_URL", "not a url")],
     );
 
-    let error = rejection(TelegramMessage::new("  ")).await;
-    assert!(error.contains("the text is empty"), "{error}");
+    let error = send(app, Route::chat(1), TelegramMessage::new("Hi")).await.unwrap_err();
 
-    let error = rejection(TelegramMessage::new("Hi").buttons([Button::callback("Go", "x".repeat(65))])).await;
-    assert!(
-        error.contains("button 1 in row 1: the callback data has 65 bytes; Telegram allows 1 to 64"),
-        "{error}"
+    assert_matches!(telegram_error(&error), TelegramError::InvalidApiUrl(_));
+}
+
+async fn rejection(message: TelegramMessage) -> Vec<String> {
+    let server = MockServer::start().await;
+    telegram_accepts(&server, 0).await;
+
+    let error = send(app(&server), Route::chat(1), message).await.unwrap_err();
+
+    match telegram_error(&error) {
+        TelegramError::InvalidMessage { problems } => problems.clone(),
+        other => panic!("expected an invalid message, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn check_accepts_text_at_the_limit_and_rejects_one_character_more() {
+    let server = MockServer::start().await;
+    telegram_accepts(&server, 1).await;
+
+    send(app(&server), Route::chat(1), TelegramMessage::new("ş".repeat(4096)))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        rejection(TelegramMessage::new("ş".repeat(4097))).await,
+        ["the text has 4097 characters; Telegram allows 4096"]
     );
+}
 
-    let error = rejection(TelegramMessage::new("Hi").buttons([Button::url("Go", "not a url")])).await;
-    assert!(error.contains("`not a url` isn't a valid URL"), "{error}");
+#[tokio::test]
+async fn check_rejects_empty_text() {
+    assert_eq!(rejection(TelegramMessage::new("  ")).await, ["the text is empty"]);
+}
+
+#[tokio::test]
+async fn check_rejects_callback_data_over_64_bytes() {
+    let message = TelegramMessage::new("Hi").buttons([Button::callback("Go", "x".repeat(65))]);
+
+    assert_eq!(
+        rejection(message).await,
+        ["button 1 in row 1: the callback data has 65 bytes; Telegram allows 1 to 64"]
+    );
+}
+
+#[tokio::test]
+async fn check_rejects_a_button_url_that_does_not_parse() {
+    let message = TelegramMessage::new("Hi").buttons([Button::url("Go", "not a url")]);
+
+    assert_matches!(rejection(message).await.as_slice(), [problem] if problem.starts_with("button 1 in row 1: `not a url` isn't a valid URL"));
 }
 
 #[tokio::test]
 async fn the_notification_fake_records_the_message() {
     let server = MockServer::start().await;
-    let user = User {
-        chat: Some(Route::chat(42)),
-    };
+    telegram_accepts(&server, 0).await;
+    let user = user(Route::chat(42));
 
     app(&server)
         .scope(async || {
             let notifications = notification::fake();
-            notification::to(&user).send(Ping).await.unwrap();
+            notification::to(&user).send(Ping).await?;
 
             notifications.assert_sent_to_where::<Ping>(&user, |sent| {
                 sent.message::<Telegram>().is_some_and(|message| message.text == "Ping")
             });
+            Ok::<_, laravel::Error>(())
         })
-        .await;
+        .await
+        .unwrap();
+}
+
+#[test]
+fn debug_output_hides_every_token() {
+    let config = TelegramConfig::from_env(&laravel::config::Env::from_iter([("TELEGRAM_BOT_TOKEN", "123:secret")]));
+    let route = Route::chat(1).token("456:secret");
+
+    for output in [
+        format!("{config:?}"),
+        format!("{route:?}"),
+        format!("{:?}", BotToken::new("789:secret")),
+    ] {
+        assert!(!output.contains("secret"), "{output}");
+    }
+}
+
+#[test]
+fn public_types_are_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+
+    assert_send_sync::<TelegramMessage>();
+    assert_send_sync::<Route>();
+    assert_send_sync::<TelegramConfig>();
+    assert_send_sync::<TelegramError>();
 }
