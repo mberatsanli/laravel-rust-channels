@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
+#[must_use = "a message does nothing until a notification method returns it"]
 pub struct TelegramMessage {
     /// The text, at most 4,096 characters.
     pub text: String,
@@ -54,6 +55,7 @@ pub enum ParseMode {
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
+#[must_use = "a message does nothing until a notification method returns it"]
 pub struct Button {
     /// The button's label.
     pub text: String,
@@ -94,42 +96,36 @@ impl TelegramMessage {
     }
 
     /// Format the text as Telegram's HTML subset.
-    #[must_use]
     pub fn html(mut self) -> Self {
         self.parse_mode = Some(ParseMode::Html);
         self
     }
 
     /// Format the text as Telegram's `MarkdownV2`.
-    #[must_use]
     pub fn markdown_v2(mut self) -> Self {
         self.parse_mode = Some(ParseMode::MarkdownV2);
         self
     }
 
     /// Add a row of inline keyboard buttons.
-    #[must_use]
     pub fn buttons(mut self, row: impl IntoIterator<Item = Button>) -> Self {
         self.keyboard.push(row.into_iter().collect());
         self
     }
 
     /// Deliver without a notification sound.
-    #[must_use]
     pub fn silent(mut self) -> Self {
         self.silent = true;
         self
     }
 
     /// Keep the message from being forwarded or saved.
-    #[must_use]
     pub fn protected(mut self) -> Self {
         self.protected = true;
         self
     }
 
     /// Don't show a preview of the first link in the text.
-    #[must_use]
     pub fn without_link_preview(mut self) -> Self {
         self.link_preview = false;
         self

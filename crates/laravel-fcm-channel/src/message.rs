@@ -21,6 +21,7 @@ use serde_json::Value;
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
+#[must_use = "a message does nothing until a notification method returns it"]
 pub struct FcmMessage {
     /// The notification every platform displays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -57,6 +58,7 @@ pub struct Notification {
 /// Android options.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
+#[must_use = "a message does nothing until a notification method returns it"]
 pub struct AndroidConfig {
     /// Replace an undelivered message with the same key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -116,6 +118,7 @@ pub struct AndroidNotification {
 /// Apple Push Notification service options: APNs headers and the raw APNs payload.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
+#[must_use = "a message does nothing until a notification method returns it"]
 pub struct ApnsConfig {
     /// APNs request headers, as in `apns-priority`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -128,6 +131,7 @@ pub struct ApnsConfig {
 /// Web push options for browsers that receive FCM messages.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
+#[must_use = "a message does nothing until a notification method returns it"]
 pub struct WebpushConfig {
     /// Web Push protocol headers, as in `TTL` or `Urgency`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -175,35 +179,30 @@ impl FcmMessage {
     }
 
     /// The image the notification displays.
-    #[must_use]
     pub fn image(mut self, url: impl Into<String>) -> Self {
         self.notification.get_or_insert_default().image = Some(url.into());
         self
     }
 
     /// Add a key and value to the data the app receives.
-    #[must_use]
     pub fn data(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.data.insert(key.into(), value.into());
         self
     }
 
     /// Android options.
-    #[must_use]
     pub fn android(mut self, android: AndroidConfig) -> Self {
         self.android = Some(android);
         self
     }
 
     /// Apple Push Notification service options.
-    #[must_use]
     pub fn apns(mut self, apns: ApnsConfig) -> Self {
         self.apns = Some(apns);
         self
     }
 
     /// Web push options.
-    #[must_use]
     pub fn webpush(mut self, webpush: WebpushConfig) -> Self {
         self.webpush = Some(webpush);
         self
@@ -217,63 +216,54 @@ impl AndroidConfig {
     }
 
     /// Deliver at once, waking a sleeping device.
-    #[must_use]
     pub fn high_priority(mut self) -> Self {
         self.priority = Some(AndroidPriority::High);
         self
     }
 
     /// Keep the message this many seconds for an offline device.
-    #[must_use]
     pub fn ttl(mut self, seconds: u64) -> Self {
         self.ttl = Some(format!("{seconds}s"));
         self
     }
 
     /// Replace an undelivered message with the same key instead of delivering both.
-    #[must_use]
     pub fn collapse_key(mut self, key: impl Into<String>) -> Self {
         self.collapse_key = Some(key.into());
         self
     }
 
     /// The Android notification channel the notification posts to.
-    #[must_use]
     pub fn channel_id(mut self, channel_id: impl Into<String>) -> Self {
         self.notification_mut().channel_id = Some(channel_id.into());
         self
     }
 
     /// The notification's icon, a drawable resource.
-    #[must_use]
     pub fn icon(mut self, icon: impl Into<String>) -> Self {
         self.notification_mut().icon = Some(icon.into());
         self
     }
 
     /// The icon's color, as in `#2ECC71`.
-    #[must_use]
     pub fn color(mut self, color: impl Into<String>) -> Self {
         self.notification_mut().color = Some(color.into());
         self
     }
 
     /// The sound to play, a raw resource or `default`.
-    #[must_use]
     pub fn sound(mut self, sound: impl Into<String>) -> Self {
         self.notification_mut().sound = Some(sound.into());
         self
     }
 
     /// Replace the displayed notification with the same tag instead of showing both.
-    #[must_use]
     pub fn tag(mut self, tag: impl Into<String>) -> Self {
         self.notification_mut().tag = Some(tag.into());
         self
     }
 
     /// The intent filter action that opens when the user taps the notification.
-    #[must_use]
     pub fn click_action(mut self, action: impl Into<String>) -> Self {
         self.notification_mut().click_action = Some(action.into());
         self
@@ -291,14 +281,12 @@ impl ApnsConfig {
     }
 
     /// An APNs request header, as in `apns-priority`.
-    #[must_use]
     pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.headers.insert(name.into(), value.into());
         self
     }
 
     /// The APNs payload, as in `{"aps": {"badge": 1}}`.
-    #[must_use]
     pub fn payload(mut self, payload: Value) -> Self {
         self.payload = Some(payload);
         self
@@ -312,21 +300,18 @@ impl WebpushConfig {
     }
 
     /// A Web Push protocol header, as in `TTL` or `Urgency`.
-    #[must_use]
     pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.headers.insert(name.into(), value.into());
         self
     }
 
     /// The browser notification's options, as the Notification API takes them.
-    #[must_use]
     pub fn notification(mut self, notification: Value) -> Self {
         self.notification = Some(notification);
         self
     }
 
     /// The HTTPS page that opens when the user clicks the notification.
-    #[must_use]
     pub fn link(mut self, url: impl Into<String>) -> Self {
         self.fcm_options = Some(WebpushOptions { link: url.into() });
         self

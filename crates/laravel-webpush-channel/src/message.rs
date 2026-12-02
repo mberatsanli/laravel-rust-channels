@@ -24,6 +24,7 @@ use serde_json::{Map, Value};
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
+#[must_use = "a message does nothing until a notification method returns it"]
 pub struct WebPushMessage {
     /// The notification's title.
     pub title: String,
@@ -66,6 +67,7 @@ pub struct WebPushMessage {
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
+#[must_use = "a message does nothing until a notification method returns it"]
 pub struct Action {
     /// The identifier the service worker receives.
     pub action: String,
@@ -149,90 +151,77 @@ impl WebPushMessage {
     }
 
     /// The text under the title.
-    #[must_use]
     pub fn body(mut self, body: impl Into<String>) -> Self {
         self.body = Some(body.into());
         self
     }
 
     /// The URL of the notification's icon.
-    #[must_use]
     pub fn icon(mut self, url: impl Into<String>) -> Self {
         self.icon = Some(url.into());
         self
     }
 
     /// The URL of the small monochrome badge.
-    #[must_use]
     pub fn badge(mut self, url: impl Into<String>) -> Self {
         self.badge = Some(url.into());
         self
     }
 
     /// The URL of a large image.
-    #[must_use]
     pub fn image(mut self, url: impl Into<String>) -> Self {
         self.image = Some(url.into());
         self
     }
 
     /// Replace an earlier notification with the same tag.
-    #[must_use]
     pub fn tag(mut self, tag: impl Into<String>) -> Self {
         self.tag = Some(tag.into());
         self
     }
 
     /// Keep the notification on screen until the user dismisses it.
-    #[must_use]
     pub fn require_interaction(mut self) -> Self {
         self.require_interaction = true;
         self
     }
 
     /// Show the notification without a sound or vibration.
-    #[must_use]
     pub fn silent(mut self) -> Self {
         self.silent = true;
         self
     }
 
     /// Alert the user again when the notification replaces one with the same [tag](Self::tag).
-    #[must_use]
     pub fn renotify(mut self) -> Self {
         self.renotify = true;
         self
     }
 
     /// Add a button.
-    #[must_use]
     pub fn action(mut self, action: Action) -> Self {
         self.actions.push(action);
         self
     }
 
     /// The page to open on click, as `data.url` for the service worker.
-    #[must_use]
     pub fn url(self, url: impl Into<String>) -> Self {
         self.data("url", url.into())
     }
 
     /// Add a value to the `data` object the service worker receives.
-    #[must_use]
     pub fn data(mut self, key: impl Into<String>, value: impl Into<Value>) -> Self {
         self.data.insert(key.into(), value.into());
         self
     }
 
     /// Keep the message this many seconds for an offline browser.
-    #[must_use]
     pub fn ttl(mut self, seconds: u32) -> Self {
         self.ttl = Some(seconds);
         self
     }
 
     /// How urgent the message is.
-    #[must_use]
     pub fn urgency(mut self, urgency: Urgency) -> Self {
         self.urgency = Some(urgency);
         self
@@ -240,7 +229,6 @@ impl WebPushMessage {
 
     /// Replace an undelivered message with the same topic: at most 32 URL-safe base64
     /// characters.
-    #[must_use]
     pub fn topic(mut self, topic: impl Into<String>) -> Self {
         self.topic = Some(topic.into());
         self
@@ -295,7 +283,6 @@ impl Action {
     }
 
     /// The URL of the button's icon.
-    #[must_use]
     pub fn icon(mut self, url: impl Into<String>) -> Self {
         self.icon = Some(url.into());
         self
