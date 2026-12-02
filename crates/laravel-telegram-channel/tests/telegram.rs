@@ -1,3 +1,9 @@
+//! Feature tests for the Telegram channel against a mock Bot API.
+#![expect(
+    clippy::unwrap_used,
+    reason = "a test should fail loudly when a fixture or request is broken"
+)]
+
 use laravel::Application;
 use laravel::notification;
 use laravel::notification::Receives;
@@ -58,7 +64,7 @@ fn app(server: &MockServer) -> Application {
         .create()
 }
 
-fn sent_message(chat_id: Value) -> ResponseTemplate {
+fn sent_message(chat_id: i64) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(json!({
         "ok": true,
         "result": {
@@ -89,7 +95,7 @@ async fn bodies(server: &MockServer) -> Vec<(String, Value)> {
 async fn it_sends_the_message_with_its_keyboard_to_the_chat() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .respond_with(sent_message(json!(42)))
+        .respond_with(sent_message(42))
         .mount(&server)
         .await;
     let user = User {
@@ -133,7 +139,7 @@ async fn a_route_token_and_username_replace_the_defaults() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/bot456:other-token/SendMessage"))
-        .respond_with(sent_message(json!(-1_001_234)))
+        .respond_with(sent_message(-1_001_234))
         .expect(1)
         .mount(&server)
         .await;
@@ -157,7 +163,7 @@ async fn a_route_token_and_username_replace_the_defaults() {
 async fn queued_messages_reach_telegram_from_the_worker() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .respond_with(sent_message(json!(7)))
+        .respond_with(sent_message(7))
         .expect(1)
         .mount(&server)
         .await;
@@ -184,7 +190,7 @@ async fn a_notifiable_without_a_chat_is_skipped() {
         })
         .await;
 
-    assert!(bodies(&server).await.is_empty());
+    assert_eq!(bodies(&server).await, []);
 }
 
 #[tokio::test]
@@ -203,7 +209,7 @@ async fn telegram_errors_fail_the_send_without_the_token() {
     };
 
     let error = app(&server)
-        .scope(async || notification::to(&user).send(Ping).await.unwrap_err().to_string())
+        .scope(async || format!("{:#}", notification::to(&user).send(Ping).await.unwrap_err()))
         .await;
 
     assert!(error.contains("chat not found"), "{error}");

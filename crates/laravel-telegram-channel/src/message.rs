@@ -12,39 +12,76 @@ use serde::{Deserialize, Serialize};
 ///     .silent();
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TelegramMessage {
+    /// The text, at most 4,096 characters.
     pub text: String,
+    /// How Telegram formats the text, or plain text when `None`.
     pub parse_mode: Option<ParseMode>,
+    /// The inline keyboard's rows of buttons.
     pub keyboard: Vec<Vec<Button>>,
+    /// Deliver without a notification sound.
     pub silent: bool,
+    /// Keep the message from being forwarded or saved.
     pub protected: bool,
+    /// Show a preview of the first link in the text.
     pub link_preview: bool,
 }
 
 /// How Telegram formats a message's text.
+///
+/// ```
+/// use laravel_telegram_channel::{ParseMode, TelegramMessage};
+///
+/// assert_eq!(TelegramMessage::new("<b>Hi</b>").html().parse_mode, Some(ParseMode::Html));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum ParseMode {
+    /// Telegram's HTML subset, as in `<b>bold</b>`.
     Html,
+    /// Telegram's MarkdownV2, as in `*bold*`.
     MarkdownV2,
 }
 
 /// An inline keyboard button under a message.
+///
+/// ```
+/// use laravel_telegram_channel::Button;
+///
+/// let open = Button::url("Open", "https://example.com/deploys/42");
+/// let roll_back = Button::callback("Roll back", "rollback:42");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Button {
+    /// The button's label.
     pub text: String,
+    /// What pressing the button does.
     pub action: ButtonAction,
 }
 
+/// What pressing a [`Button`] does.
+///
+/// ```
+/// use laravel_telegram_channel::{Button, ButtonAction};
+///
+/// let button = Button::callback("Ack", "ack:7");
+///
+/// assert_eq!(button.action, ButtonAction::Callback("ack:7".into()));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ButtonAction {
     /// Opens the URL.
     Url(String),
-    /// Sends the data back to the bot as a callback query.
+    /// Sends the data, at most 64 bytes, back to the bot as a callback query.
     Callback(String),
 }
 
 impl TelegramMessage {
+    /// A plain-text message.
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
@@ -100,12 +137,14 @@ impl TelegramMessage {
 }
 
 impl From<String> for TelegramMessage {
+    /// A plain-text message.
     fn from(text: String) -> Self {
         Self::new(text)
     }
 }
 
 impl From<&str> for TelegramMessage {
+    /// A plain-text message.
     fn from(text: &str) -> Self {
         Self::new(text)
     }

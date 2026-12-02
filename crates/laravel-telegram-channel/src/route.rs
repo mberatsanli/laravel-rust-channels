@@ -3,6 +3,8 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use teloxide_core::types::{ChatId, Recipient};
 
+use crate::BotToken;
+
 /// The chat a notifiable receives Telegram messages in.
 ///
 /// ```
@@ -17,7 +19,7 @@ use teloxide_core::types::{ChatId, Recipient};
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Route {
     chat: Chat,
-    token: Option<String>,
+    token: Option<BotToken>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,7 +49,7 @@ impl Route {
     /// Send with this bot token instead of `TELEGRAM_BOT_TOKEN`.
     #[must_use]
     pub fn token(mut self, token: impl Into<String>) -> Self {
-        self.token = Some(token.into());
+        self.token = Some(BotToken::new(token));
         self
     }
 
@@ -58,12 +60,13 @@ impl Route {
         }
     }
 
-    pub(crate) fn bot_token(&self) -> Option<&str> {
-        self.token.as_deref()
+    pub(crate) fn bot_token(&self) -> Option<&BotToken> {
+        self.token.as_ref()
     }
 }
 
 impl From<i64> for Route {
+    /// A chat by its numeric ID.
     fn from(id: i64) -> Self {
         Self::chat(id)
     }

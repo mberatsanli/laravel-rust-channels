@@ -5,13 +5,28 @@ use teloxide_core::types::{LinkPreviewOptions, ParseMode as TeloxideParseMode};
 
 use crate::message::ParseMode;
 use crate::provider::Bots;
-use crate::{Route, TelegramMessage};
+use crate::{Route, TelegramError, TelegramMessage};
 
 /// The Telegram notification channel.
 ///
 /// A notification adds it with a `#[via(Telegram)]` method that returns a [`TelegramMessage`],
-/// and its notifiables implement `Receives<Telegram>` to return a [`Route`].
-#[derive(Clone, Copy)]
+/// and its notifiables implement `Receives<Telegram>` to return a [`Route`]:
+///
+/// ```
+/// use laravel::notification::Receives;
+/// use laravel_telegram_channel::{Route, Telegram};
+///
+/// pub struct User {
+///     pub telegram_chat_id: Option<i64>,
+/// }
+///
+/// impl Receives<Telegram> for User {
+///     fn route(&self) -> Option<Route> {
+///         self.telegram_chat_id.map(Route::chat)
+///     }
+/// }
+/// ```
+#[derive(Debug, Clone, Copy)]
 pub struct Telegram;
 
 #[notification::channel(name = "laravel-telegram-channel.send.v1")]
@@ -31,7 +46,12 @@ impl Telegram {
                 ParseMode::MarkdownV2 => TeloxideParseMode::MarkdownV2,
             });
         }
-        if let Some(keyboard) = message.keyboard_markup().map_err(laravel::Error::msg)? {
+        if let Some(keyboard) = message
+            .keyboard_markup()
+            .map_err(|problem| TelegramError::InvalidMessage {
+                problems: vec![problem],
+            })?
+        {
             request = request.reply_markup(keyboard);
         }
         if !message.link_preview {
@@ -44,15 +64,12 @@ impl Telegram {
             });
         }
 
-        // teloxide redacts the bot token from the URL in its errors, so they're safe to report.
-        request
-            .await
-            .map_err(|error| laravel::Error::new(500, error).context("couldn't send the Telegram message"))?;
+        request.await.map_err(|error| TelegramError::Request(Box::new(error)))?;
 
         Ok(())
     }
 
     fn check(message: &TelegramMessage) -> laravel::Result<()> {
-        message.check()
+        Ok(message.check()?)
     }
 }

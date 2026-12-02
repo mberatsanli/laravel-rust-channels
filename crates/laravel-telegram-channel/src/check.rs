@@ -3,13 +3,13 @@
 
 use teloxide_core::types::{InlineKeyboardButton, InlineKeyboardMarkup};
 
-use crate::message::{Button, ButtonAction, TelegramMessage};
+use crate::{Button, ButtonAction, TelegramError, TelegramMessage};
 
 const TEXT_LIMIT: usize = 4096;
 const CALLBACK_DATA_LIMIT: usize = 64;
 
 impl TelegramMessage {
-    pub(crate) fn check(&self) -> laravel::Result<()> {
+    pub(crate) fn check(&self) -> Result<(), TelegramError> {
         let mut problems = Vec::new();
         let length = self.text.chars().count();
         if self.text.trim().is_empty() {
@@ -23,12 +23,10 @@ impl TelegramMessage {
             problems.push(problem);
         }
 
-        match problems.as_slice() {
-            [] => Ok(()),
-            problems => Err(laravel::Error::msg(format!(
-                "the Telegram message can't be sent: {}",
-                problems.join("; ")
-            ))),
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(TelegramError::InvalidMessage { problems })
         }
     }
 
