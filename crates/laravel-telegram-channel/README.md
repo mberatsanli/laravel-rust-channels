@@ -1,5 +1,12 @@
 # laravel-telegram-channel
 
+<a href="https://sanlilab.dev">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sanlilab/assets/main/logo/made-by-sanlilab-dark.svg">
+    <img alt="Made by SanliLab" src="https://raw.githubusercontent.com/sanlilab/assets/main/logo/made-by-sanlilab-light.svg" height="32">
+  </picture>
+</a>
+
 Community notification channel for [Laravel for Rust](https://github.com/laravel/rust-framework) that sends notifications to Telegram chats through a bot. It wraps [`teloxide-core`](https://crates.io/crates/teloxide-core) 0.13.
 
 ## Installation

@@ -1,5 +1,12 @@
 # laravel-webpush-channel
 
+<a href="https://sanlilab.dev">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sanlilab/assets/main/logo/made-by-sanlilab-dark.svg">
+    <img alt="Made by SanliLab" src="https://raw.githubusercontent.com/sanlilab/assets/main/logo/made-by-sanlilab-light.svg" height="32">
+  </picture>
+</a>
+
 Community notification channel for [Laravel for Rust](https://github.com/laravel/rust-framework) that sends browser push notifications with the Web Push protocol and VAPID. The channel encrypts each payload as RFC 8291 specifies (`aes128gcm`) and signs a VAPID token (RFC 8292) with the [RustCrypto](https://github.com/RustCrypto) crates [`p256`](https://crates.io/crates/p256), [`aes-gcm`](https://crates.io/crates/aes-gcm), [`hkdf`](https://crates.io/crates/hkdf), and [`sha2`](https://crates.io/crates/sha2). It sends the request through the framework's HTTP client and needs no system OpenSSL.
 
 ## Installation

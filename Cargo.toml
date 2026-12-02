@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
-repository = "https://github.com/mberatsanli/laravel-rust-channels"
+repository = "https://github.com/sanlilab/laravel-rust-channels"
 
 [workspace.dependencies]
 laravel-rust = { version = "0.1.4", default-features = false }

@@ -1,5 +1,12 @@
 # laravel-fcm-channel
 
+<a href="https://sanlilab.dev">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sanlilab/assets/main/logo/made-by-sanlilab-dark.svg">
+    <img alt="Made by SanliLab" src="https://raw.githubusercontent.com/sanlilab/assets/main/logo/made-by-sanlilab-light.svg" height="32">
+  </picture>
+</a>
+
 Community notification channel for [Laravel for Rust](https://github.com/laravel/rust-framework) that sends push notifications to Android, iOS, and web apps through [Firebase Cloud Messaging's HTTP v1 API](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages). Service account tokens come from [`gcp_auth`](https://crates.io/crates/gcp_auth) 0.12, which caches them until they expire, and the message goes out through the framework's HTTP client.
 
 ## Installation

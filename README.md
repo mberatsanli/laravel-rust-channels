@@ -1,5 +1,12 @@
 # laravel-rust-channels
 
+<a href="https://sanlilab.dev">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sanlilab/assets/main/logo/made-by-sanlilab-dark.svg">
+    <img alt="Made by SanliLab" src="https://raw.githubusercontent.com/sanlilab/assets/main/logo/made-by-sanlilab-light.svg" height="32">
+  </picture>
+</a>
+
 Community notification channels for [Laravel for Rust](https://github.com/laravel/rust-framework) (`laravel-rust` 0.1.4). Each channel is its own crate with a service provider, an env-backed config section, a typed message builder, a route type for your notifiables, and a `check` hook that rejects messages the provider would refuse before anything is sent.
 
 Every crate builds on popular, maintained Rust crates instead of reimplementing what they already do.
