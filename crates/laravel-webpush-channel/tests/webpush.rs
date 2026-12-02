@@ -51,9 +51,13 @@ impl Vapid {
     fn generate() -> Self {
         let (keys, _) = ece::generate_keypair_and_auth_secret().unwrap();
         let components = keys.raw_components().unwrap();
+        // ece drops leading zero bytes, which about one key in 256 has.
+        let scalar = components.private_key();
+        let mut private_key = [0; 32];
+        private_key[32 - scalar.len()..].copy_from_slice(scalar);
 
         Self {
-            private_key: URL_SAFE_NO_PAD.encode(components.private_key()),
+            private_key: URL_SAFE_NO_PAD.encode(private_key),
             public_key: URL_SAFE_NO_PAD.encode(components.public_key()),
         }
     }
@@ -349,6 +353,29 @@ async fn a_subscription_with_malformed_keys_fails_to_encrypt() {
 }
 
 #[tokio::test]
+async fn subscription_keys_of_the_wrong_length_fail_to_encrypt() {
+    let server = MockServer::start().await;
+    push_service_accepts(&server, 0).await;
+    let endpoint = format!("{}/push/browser-1", server.uri());
+    let (keys, auth) = ece::generate_keypair_and_auth_secret().unwrap();
+    let public_key = URL_SAFE_NO_PAD.encode(keys.pub_as_raw().unwrap());
+    let short_public_key = Subscription::new(
+        endpoint.clone(),
+        URL_SAFE_NO_PAD.encode([4; 64]),
+        URL_SAFE_NO_PAD.encode(auth),
+    );
+    let short_auth = Subscription::new(endpoint, public_key, URL_SAFE_NO_PAD.encode([7; 15]));
+
+    for subscription in [short_public_key, short_auth] {
+        let error = send(app(&Vapid::generate()), &subscription, WebPushMessage::new("Hi"))
+            .await
+            .unwrap_err();
+
+        assert_matches!(web_push_error(&error), WebPushError::Encryption(_));
+    }
+}
+
+#[tokio::test]
 async fn a_public_key_from_another_pair_stops_the_boot() {
     let vapid = Vapid {
         public_key: Vapid::generate().public_key,
@@ -367,6 +394,22 @@ async fn a_private_key_that_is_not_a_key_stops_the_boot() {
     let error = app.boot().await.unwrap_err();
 
     assert_matches!(web_push_error(&error), WebPushError::InvalidPrivateKey(_));
+}
+
+#[tokio::test]
+async fn a_private_key_of_the_wrong_length_stops_the_boot_without_a_panic() {
+    for length in [31, 33] {
+        let key = URL_SAFE_NO_PAD.encode(vec![7; length]);
+        let app = app_with(&Vapid::generate(), [("WEBPUSH_VAPID_PRIVATE_KEY", key.as_str())]);
+
+        let error = app.boot().await.unwrap_err();
+
+        assert_matches!(web_push_error(&error), WebPushError::InvalidPrivateKey(_));
+        assert!(
+            format!("{error:#}").contains(&format!("decodes to {length} bytes instead of 32")),
+            "{error:#}"
+        );
+    }
 }
 
 async fn rejection(message: WebPushMessage) -> Vec<String> {

@@ -46,7 +46,30 @@ fn check_keys(config: &WebPushConfig) -> Result<(), WebPushError> {
     Ok(())
 }
 
+/// The length of a P-256 private key.
+const KEY_LENGTH: usize = 32;
+
 pub(crate) fn signer(private_key: &VapidPrivateKey) -> Result<PartialVapidSignatureBuilder, WebPushError> {
-    VapidSignatureBuilder::from_base64_no_sub(private_key.expose())
-        .map_err(|error| WebPushError::InvalidPrivateKey(Box::new(error)))
+    let encoded = private_key.expose();
+    // `base64`'s error names the offending byte of the key, so only the kind of problem is kept.
+    let decoded = URL_SAFE_NO_PAD
+        .decode(encoded)
+        .map_err(|_secret| WebPushError::InvalidPrivateKey(Box::new(KeyFormat::NotBase64)))?;
+    // web-push turns the decoded key into a fixed-size array with an assertion, so any other
+    // length would panic instead of returning its error.
+    if decoded.len() != KEY_LENGTH {
+        return Err(WebPushError::InvalidPrivateKey(Box::new(KeyFormat::WrongLength(
+            decoded.len(),
+        ))));
+    }
+
+    VapidSignatureBuilder::from_base64_no_sub(encoded).map_err(|error| WebPushError::InvalidPrivateKey(Box::new(error)))
+}
+
+#[derive(Debug, thiserror::Error)]
+enum KeyFormat {
+    #[error("it isn't URL-safe base64 without padding")]
+    NotBase64,
+    #[error("it decodes to {0} bytes instead of {KEY_LENGTH}")]
+    WrongLength(usize),
 }
