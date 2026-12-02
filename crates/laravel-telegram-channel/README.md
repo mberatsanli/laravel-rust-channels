@@ -70,7 +70,7 @@ Before anything is sent, the channel rejects messages Telegram would refuse, suc
 The guides cover every option, error, and limit. They ship inside the crate, in its `docs/` directory, so the copy in your Cargo registry matches the version in your `Cargo.lock`.
 
 - [Installation and Configuration](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-telegram-channel/docs/installation.md): variables, creating a bot, and a self-hosted Bot API server.
-- [Writing Messages](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-telegram-channel/docs/sending.md): every message option, HTML and MarkdownV2 with escaping, inline keyboards, and the limits.
+- [Writing Messages](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-telegram-channel/docs/sending.md): every message option, HTML and `MarkdownV2` with escaping, inline keyboards, and the limits.
 - [Routing Notifications](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-telegram-channel/docs/routing.md): chat IDs, usernames, per-route bot tokens, and finding a chat ID.
 - [Failures and Errors](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-telegram-channel/docs/errors.md): each error, Telegram's refusals, and queued retries.
 - [Testing](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-telegram-channel/docs/testing.md): the notification fake and a mock Bot API.
