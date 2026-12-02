@@ -1,0 +1,23 @@
+[package]
+name = "laravel-telegram-channel"
+description = "Community notification channel for Laravel for Rust: send notifications to Telegram chats through a bot."
+keywords = ["laravel", "notifications", "telegram", "bot"]
+categories = ["web-programming", "api-bindings"]
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+laravel-rust.workspace = true
+serde.workspace = true
+teloxide-core.workspace = true
+
+[dev-dependencies]
+laravel-rust = { workspace = true }
+serde_json.workspace = true
+tokio.workspace = true
+wiremock.workspace = true

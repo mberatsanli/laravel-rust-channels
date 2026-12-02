@@ -1,0 +1,130 @@
+use serde::{Deserialize, Serialize};
+
+/// A Telegram message: text, an optional parse mode, and inline keyboard buttons.
+///
+/// ```
+/// use laravel_telegram_channel::{Button, TelegramMessage};
+///
+/// let message = TelegramMessage::new("*Deploy finished*")
+///     .markdown_v2()
+///     .buttons([Button::url("Open", "https://example.com/deploys/42")])
+///     .buttons([Button::callback("Roll back", "rollback:42")])
+///     .silent();
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TelegramMessage {
+    pub text: String,
+    pub parse_mode: Option<ParseMode>,
+    pub keyboard: Vec<Vec<Button>>,
+    pub silent: bool,
+    pub protected: bool,
+    pub link_preview: bool,
+}
+
+/// How Telegram formats a message's text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ParseMode {
+    Html,
+    MarkdownV2,
+}
+
+/// An inline keyboard button under a message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Button {
+    pub text: String,
+    pub action: ButtonAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "value", rename_all = "snake_case")]
+pub enum ButtonAction {
+    /// Opens the URL.
+    Url(String),
+    /// Sends the data back to the bot as a callback query.
+    Callback(String),
+}
+
+impl TelegramMessage {
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            parse_mode: None,
+            keyboard: Vec::new(),
+            silent: false,
+            protected: false,
+            link_preview: true,
+        }
+    }
+
+    /// Format the text as Telegram's HTML subset.
+    #[must_use]
+    pub fn html(mut self) -> Self {
+        self.parse_mode = Some(ParseMode::Html);
+        self
+    }
+
+    /// Format the text as Telegram's MarkdownV2.
+    #[must_use]
+    pub fn markdown_v2(mut self) -> Self {
+        self.parse_mode = Some(ParseMode::MarkdownV2);
+        self
+    }
+
+    /// Add a row of inline keyboard buttons.
+    #[must_use]
+    pub fn buttons(mut self, row: impl IntoIterator<Item = Button>) -> Self {
+        self.keyboard.push(row.into_iter().collect());
+        self
+    }
+
+    /// Deliver without a notification sound.
+    #[must_use]
+    pub fn silent(mut self) -> Self {
+        self.silent = true;
+        self
+    }
+
+    /// Keep the message from being forwarded or saved.
+    #[must_use]
+    pub fn protected(mut self) -> Self {
+        self.protected = true;
+        self
+    }
+
+    /// Don't show a preview of the first link in the text.
+    #[must_use]
+    pub fn without_link_preview(mut self) -> Self {
+        self.link_preview = false;
+        self
+    }
+}
+
+impl From<String> for TelegramMessage {
+    fn from(text: String) -> Self {
+        Self::new(text)
+    }
+}
+
+impl From<&str> for TelegramMessage {
+    fn from(text: &str) -> Self {
+        Self::new(text)
+    }
+}
+
+impl Button {
+    /// A button that opens the URL.
+    pub fn url(text: impl Into<String>, url: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            action: ButtonAction::Url(url.into()),
+        }
+    }
+
+    /// A button that sends `data` back to the bot as a callback query.
+    pub fn callback(text: impl Into<String>, data: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            action: ButtonAction::Callback(data.into()),
+        }
+    }
+}
