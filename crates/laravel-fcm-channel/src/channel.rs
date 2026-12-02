@@ -9,8 +9,23 @@ use crate::{FcmConfig, FcmMessage, Route};
 /// The Firebase Cloud Messaging notification channel.
 ///
 /// A notification adds it with a `#[via(Fcm)]` method that returns an [`FcmMessage`], and its
-/// notifiables implement `Receives<Fcm>` to return a [`Route`].
-#[derive(Clone, Copy)]
+/// notifiables implement `Receives<Fcm>` to return a [`Route`]:
+///
+/// ```
+/// use laravel::notification::Receives;
+/// use laravel_fcm_channel::{Fcm, Route};
+///
+/// pub struct Device {
+///     pub fcm_token: Option<String>,
+/// }
+///
+/// impl Receives<Fcm> for Device {
+///     fn route(&self) -> Option<Route> {
+///         self.fcm_token.clone().map(Route::token)
+///     }
+/// }
+/// ```
+#[derive(Debug, Clone, Copy)]
 pub struct Fcm;
 
 #[derive(Serialize)]
@@ -54,6 +69,6 @@ impl Fcm {
     }
 
     fn check(message: &FcmMessage) -> laravel::Result<()> {
-        message.check()
+        Ok(message.check()?)
     }
 }

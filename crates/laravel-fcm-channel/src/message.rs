@@ -20,91 +20,139 @@ use serde_json::Value;
 ///     .webpush(WebpushConfig::new().link("https://example.com/deploys/42"));
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct FcmMessage {
+    /// The notification every platform displays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notification: Option<Notification>,
+    /// Keys and values the app receives.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub data: BTreeMap<String, String>,
+    /// Android options.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub android: Option<AndroidConfig>,
+    /// Apple Push Notification service options.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub apns: Option<ApnsConfig>,
+    /// Web push options.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub webpush: Option<WebpushConfig>,
 }
 
 /// The notification every platform displays.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Notification {
+    /// The notification's title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The text under the title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
+    /// The URL of an image to display.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
 }
 
 /// Android options.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AndroidConfig {
+    /// Replace an undelivered message with the same key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collapse_key: Option<String>,
+    /// How soon to deliver the message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<AndroidPriority>,
     /// How long FCM keeps the message for an offline device, as in `3600s`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ttl: Option<String>,
+    /// How Android displays the notification.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notification: Option<AndroidNotification>,
 }
 
+/// How soon Android delivers a message.
+///
+/// ```
+/// use laravel_fcm_channel::{AndroidConfig, AndroidPriority};
+///
+/// assert_eq!(AndroidConfig::new().high_priority().priority, Some(AndroidPriority::High));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
+#[non_exhaustive]
 pub enum AndroidPriority {
+    /// Deliver when the device is awake, saving battery.
     Normal,
+    /// Deliver at once, waking a sleeping device.
     High,
 }
 
 /// How Android displays the notification.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AndroidNotification {
+    /// The Android notification channel the notification posts to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel_id: Option<String>,
+    /// The notification's icon, a drawable resource.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     /// The icon's color, as in `#2ECC71`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// The sound to play, a raw resource or `default`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound: Option<String>,
+    /// Replace the displayed notification with the same tag.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
+    /// The intent filter action that opens when the user taps the notification.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub click_action: Option<String>,
 }
 
 /// Apple Push Notification service options: APNs headers and the raw APNs payload.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ApnsConfig {
+    /// APNs request headers, as in `apns-priority`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, String>,
+    /// The APNs payload, as in `{"aps": {"badge": 1}}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payload: Option<Value>,
 }
 
 /// Web push options for browsers that receive FCM messages.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct WebpushConfig {
+    /// Web Push protocol headers, as in `TTL` or `Urgency`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, String>,
+    /// The browser notification's options, as the Notification API takes them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notification: Option<Value>,
+    /// Where a click on the notification leads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fcm_options: Option<WebpushOptions>,
 }
 
+/// Web push options that FCM itself reads.
+///
+/// ```
+/// use laravel_fcm_channel::WebpushConfig;
+///
+/// let webpush = WebpushConfig::new().link("https://example.com/invoices/42");
+///
+/// assert_eq!(webpush.fcm_options.map(|options| options.link).as_deref(), Some("https://example.com/invoices/42"));
+/// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct WebpushOptions {
+    /// The HTTPS page that opens when the user clicks the notification.
     pub link: String,
 }
 
@@ -140,18 +188,21 @@ impl FcmMessage {
         self
     }
 
+    /// Android options.
     #[must_use]
     pub fn android(mut self, android: AndroidConfig) -> Self {
         self.android = Some(android);
         self
     }
 
+    /// Apple Push Notification service options.
     #[must_use]
     pub fn apns(mut self, apns: ApnsConfig) -> Self {
         self.apns = Some(apns);
         self
     }
 
+    /// Web push options.
     #[must_use]
     pub fn webpush(mut self, webpush: WebpushConfig) -> Self {
         self.webpush = Some(webpush);
@@ -160,6 +211,7 @@ impl FcmMessage {
 }
 
 impl AndroidConfig {
+    /// No Android options yet.
     pub fn new() -> Self {
         Self::default()
     }
@@ -192,6 +244,7 @@ impl AndroidConfig {
         self
     }
 
+    /// The notification's icon, a drawable resource.
     #[must_use]
     pub fn icon(mut self, icon: impl Into<String>) -> Self {
         self.notification_mut().icon = Some(icon.into());
@@ -205,6 +258,7 @@ impl AndroidConfig {
         self
     }
 
+    /// The sound to play, a raw resource or `default`.
     #[must_use]
     pub fn sound(mut self, sound: impl Into<String>) -> Self {
         self.notification_mut().sound = Some(sound.into());
@@ -231,6 +285,7 @@ impl AndroidConfig {
 }
 
 impl ApnsConfig {
+    /// No APNs options yet.
     pub fn new() -> Self {
         Self::default()
     }
@@ -251,6 +306,7 @@ impl ApnsConfig {
 }
 
 impl WebpushConfig {
+    /// No web push options yet.
     pub fn new() -> Self {
         Self::default()
     }

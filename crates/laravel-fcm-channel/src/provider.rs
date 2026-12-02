@@ -6,6 +6,15 @@ use crate::FcmConfig;
 use crate::auth::FcmAuth;
 
 /// Registers the FCM channel's configuration and its service account.
+///
+/// ```no_run
+/// use laravel::Application;
+/// use laravel_fcm_channel::FcmServiceProvider;
+///
+/// Application::configure().with_providers(|providers| {
+///     providers.add(FcmServiceProvider);
+/// });
+/// ```
 pub struct FcmServiceProvider;
 
 impl ServiceProvider for FcmServiceProvider {
@@ -14,6 +23,6 @@ impl ServiceProvider for FcmServiceProvider {
     }
 
     fn register(&self, app: &mut Registrar) {
-        app.singleton(async |app| FcmAuth::new(app.config().section::<FcmConfig>()).await);
+        app.singleton(async |app| Ok(FcmAuth::new(app.config().section::<FcmConfig>()).await?));
     }
 }

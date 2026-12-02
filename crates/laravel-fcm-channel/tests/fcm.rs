@@ -1,3 +1,9 @@
+//! Feature tests for the FCM channel against a mock token endpoint and FCM API.
+#![expect(
+    clippy::unwrap_used,
+    reason = "a test should fail loudly when a fixture or request is broken"
+)]
+
 use std::path::PathBuf;
 
 use laravel::Application;

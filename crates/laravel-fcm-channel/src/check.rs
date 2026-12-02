@@ -1,13 +1,13 @@
 //! FCM's documented message limits, checked before a message is sent so a message FCM would
 //! refuse fails in the code that sends it, and in tests.
 
-use crate::FcmMessage;
+use crate::{FcmError, FcmMessage};
 
 const PAYLOAD_LIMIT: usize = 4096;
 const RESERVED_KEYS: [&str; 3] = ["from", "notification", "message_type"];
 
 impl FcmMessage {
-    pub(crate) fn check(&self) -> laravel::Result<()> {
+    pub(crate) fn check(&self) -> Result<(), FcmError> {
         let mut problems = Vec::new();
         if self.notification.is_none()
             && self.data.is_empty()
@@ -40,12 +40,10 @@ impl FcmMessage {
             problems.push(format!("the payload has {size} bytes; FCM allows {PAYLOAD_LIMIT}"));
         }
 
-        match problems.as_slice() {
-            [] => Ok(()),
-            problems => Err(laravel::Error::msg(format!(
-                "the FCM message can't be sent: {}",
-                problems.join("; ")
-            ))),
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(FcmError::InvalidMessage { problems })
         }
     }
 }

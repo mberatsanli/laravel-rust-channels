@@ -12,21 +12,28 @@ use serde::{Deserialize, Serialize};
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Route {
+    /// One app instance's registration token.
     Token(String),
+    /// Every app instance subscribed to the topic.
     Topic(String),
+    /// The app instances whose topics match the condition, as in `'a' in topics && 'b' in topics`.
     Condition(String),
 }
 
 impl Route {
+    /// One app instance's registration token.
     pub fn token(token: impl Into<String>) -> Self {
         Self::Token(token.into())
     }
 
+    /// Every app instance subscribed to the topic.
     pub fn topic(topic: impl Into<String>) -> Self {
         Self::Topic(topic.into())
     }
 
+    /// The app instances whose topics match the condition.
     pub fn condition(condition: impl Into<String>) -> Self {
         Self::Condition(condition.into())
     }
