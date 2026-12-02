@@ -22,8 +22,9 @@ use core::error::Error as StdError;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum DiscordError {
-    /// A channel route needs `DISCORD_BOT_TOKEN`.
-    #[error("the Discord route is a channel, but `DISCORD_BOT_TOKEN` isn't set")]
+    /// A [channel](crate::Route::channel) or [user](crate::Route::user) route needs
+    /// `DISCORD_BOT_TOKEN`.
+    #[error("the Discord route posts as the bot, but `DISCORD_BOT_TOKEN` isn't set")]
     MissingBotToken,
 
     /// [`Route::configured`](crate::Route::configured) needs `DISCORD_WEBHOOK_URL`.
@@ -38,6 +39,10 @@ pub enum DiscordError {
     #[error("a Discord channel ID can't be 0")]
     InvalidChannelId,
 
+    /// A user ID of `0`, which Discord never assigns.
+    #[error("a Discord user ID can't be 0")]
+    InvalidUserId,
+
     /// The message breaks a limit Discord would refuse it for.
     #[error("the Discord message can't be sent: {}", .problems.join("; "))]
     InvalidMessage {
@@ -46,8 +51,8 @@ pub enum DiscordError {
     },
 
     /// Discord refused the message with a `4xx` status other than `408`, `409`, and `429`, such
-    /// as for a deleted webhook or a channel the bot can't see. Sending it again fails the same
-    /// way.
+    /// as for a deleted webhook, a channel the bot can't see, or a user who doesn't accept direct
+    /// messages from the bot. Sending it again fails the same way.
     #[error("Discord refused the message")]
     Rejected {
         /// The response's status. A bot request after a `401` fails with `401` without reaching
@@ -62,8 +67,8 @@ pub enum DiscordError {
     },
 
     /// The request failed in a way that sending again may fix: Discord couldn't be reached in
-    /// 10 seconds, or answered with a server error. twilight's errors name the status and
-    /// Discord's reply, never a webhook's token.
+    /// 10 seconds, answered with a server error, or sent a direct message channel that couldn't
+    /// be read. twilight's errors name the status and Discord's reply, never a webhook's token.
     #[error("couldn't send the Discord message")]
     Request(#[source] Box<dyn StdError + Send + Sync>),
 }

@@ -121,3 +121,5 @@ async fn the_invoice_message_reaches_the_webhook() -> laravel::Result<()> {
 ```
 
 `DISCORD_API_PROXY` takes a host and port, not a URL, so pass `discord.address()` rather than `discord.uri()`. This test builds its own application, because the mock server's address is known only once the server starts, so it takes no `Application` argument and runs the send inside `app.scope`. The mock server checks the expected request count when it's dropped. [What the channel sends](sending.md#what-the-channel-sends) shows the request body to match against.
+
+A [user route](routing.md#direct-messages) makes two requests, so mock both. Answer `POST /api/v10/users/@me/channels` with a direct message channel, such as `{"id": "555", "type": 1}`, and the channel then posts the message to `/api/v10/channels/555/messages`.

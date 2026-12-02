@@ -3,7 +3,7 @@ use laravel::container::Registrar;
 use laravel::foundation::ServiceProvider;
 use twilight_http::Client;
 
-use crate::{DiscordConfig, WebhookUrl};
+use crate::{DiscordConfig, DiscordError, WebhookUrl};
 
 /// Registers the Discord channel's configuration and its shared API client.
 ///
@@ -31,7 +31,7 @@ impl ServiceProvider for DiscordServiceProvider {
 /// One client, so Discord's rate limits are tracked across every message the application sends.
 pub(crate) struct DiscordClient {
     pub(crate) http: Client,
-    pub(crate) has_token: bool,
+    has_token: bool,
     pub(crate) webhook_url: Option<WebhookUrl>,
 }
 
@@ -49,6 +49,15 @@ impl DiscordClient {
             http: builder.build(),
             has_token: config.bot_token.is_some(),
             webhook_url: config.webhook_url.clone(),
+        }
+    }
+
+    /// The client for requests made as the bot, which need `DISCORD_BOT_TOKEN`.
+    pub(crate) fn bot(&self) -> Result<&Client, DiscordError> {
+        if self.has_token {
+            Ok(&self.http)
+        } else {
+            Err(DiscordError::MissingBotToken)
         }
     }
 }

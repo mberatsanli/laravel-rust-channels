@@ -15,7 +15,7 @@
 <a name="introduction"></a>
 ## Introduction
 
-A notification builds one `DiscordMessage` for each notifiable that receives it. A message has text content, up to ten embeds, and for webhooks, the name and avatar to post under. The channel posts it to the notifiable's [route](routing.md): a webhook, or a channel as the bot.
+A notification builds one `DiscordMessage` for each notifiable that receives it. A message has text content, up to ten embeds, and for webhooks, the name and avatar to post under. The channel posts it to the notifiable's [route](routing.md): a webhook, or as the bot to a channel or to a user's direct messages.
 
 <a name="writing-a-discord-method"></a>
 ## Writing a Discord method
@@ -75,7 +75,7 @@ Start a message with `DiscordMessage::new(content)`, or with `DiscordMessage::em
 | `avatar_url(url)` | `avatar_url` | The avatar image a webhook posts with |
 | `tts()` | `tts: true` | Has Discord read the message aloud with text-to-speech |
 
-A bot always posts under its own name and avatar, so a [channel route](routing.md#channels) ignores `username` and `avatar_url`.
+A bot always posts under its own name and avatar, so a [channel](routing.md#channels) or [user](routing.md#direct-messages) route ignores `username` and `avatar_url`.
 
 The fields are public, so tests can read them. The struct is `#[non_exhaustive]`, so build it with the methods above rather than a struct literal.
 
@@ -240,7 +240,7 @@ impl InvoicePaid {
 <a name="what-the-channel-sends"></a>
 ## What the channel sends
 
-A webhook route posts to `/api/v10/webhooks/<id>/<token>` without authentication. A channel route posts to `/api/v10/channels/<id>/messages` with `Authorization: Bot <DISCORD_BOT_TOKEN>`. Both go to `discord.com`, or to `DISCORD_API_PROXY` when it's set. The JSON body has `content` when the message has text, `embeds` (each with `"type": "rich"`), `tts`, and for webhooks `username` and `avatar_url` when set. For example, the message in [Writing a Discord method](#writing-a-discord-method) sends:
+A webhook route posts to `/api/v10/webhooks/<id>/<token>` without authentication. A channel route posts to `/api/v10/channels/<id>/messages` with `Authorization: Bot <DISCORD_BOT_TOKEN>`. A user route first posts `{"recipient_id": "<user id>"}` to `/api/v10/users/@me/channels` with the same header, then posts the message to the direct message channel in Discord's reply, as a channel route does. All of them go to `discord.com`, or to `DISCORD_API_PROXY` when it's set. The JSON body has `content` when the message has text, `embeds` (each with `"type": "rich"`), `tts`, and for webhooks `username` and `avatar_url` when set. For example, the message in [Writing a Discord method](#writing-a-discord-method) sends:
 
 ```json
 {

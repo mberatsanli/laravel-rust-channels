@@ -14,7 +14,7 @@ Every crate builds on popular, maintained Rust crates instead of reimplementing 
 | Crate | Sends to | Built on | Downloads (crates.io, 2 Dec 2026) |
 | --- | --- | --- | --- |
 | [`laravel-telegram-channel`](crates/laravel-telegram-channel) | Telegram chats, through a bot | [`teloxide-core`](https://crates.io/crates/teloxide-core) 0.13.0 | 2.48M |
-| [`laravel-discord-channel`](crates/laravel-discord-channel) | Discord webhooks and channels | [`twilight-http`](https://crates.io/crates/twilight-http) 0.18.0 + [`twilight-model`](https://crates.io/crates/twilight-model) 0.18.0 | 4.17M / 4.52M |
+| [`laravel-discord-channel`](crates/laravel-discord-channel) | Discord webhooks, channels, and direct messages | [`twilight-http`](https://crates.io/crates/twilight-http) 0.18.0 + [`twilight-model`](https://crates.io/crates/twilight-model) 0.18.0 | 4.17M / 4.52M |
 | [`laravel-fcm-channel`](crates/laravel-fcm-channel) | Android, iOS, and web apps through Firebase Cloud Messaging (HTTP v1) | [`gcp_auth`](https://crates.io/crates/gcp_auth) 0.12.7, plus the framework's HTTP client | 20.17M |
 | [`laravel-webpush-channel`](crates/laravel-webpush-channel) | Browsers, with Web Push and VAPID | [`p256`](https://crates.io/crates/p256) 0.14.0 + [`aes-gcm`](https://crates.io/crates/aes-gcm) 0.11.1 + [`hkdf`](https://crates.io/crates/hkdf) 0.13.0 + [`sha2`](https://crates.io/crates/sha2) 0.11.3, plus the framework's HTTP client | 262.38M / 236.36M / 386.44M / 1,345.50M |
 

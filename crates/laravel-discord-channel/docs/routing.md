@@ -4,13 +4,14 @@
 - [Routes](#routes)
     - [Webhooks](#webhooks)
     - [Channels](#channels)
+    - [Direct messages](#direct-messages)
     - [The configured webhook](#the-configured-webhook)
 - [Queued messages](#queued-messages)
 
 <a name="introduction"></a>
 ## Introduction
 
-A Discord message goes to one Discord channel, through a webhook or as the bot. A notifiable, such as a `Team` or a `User`, says where its messages go by implementing `Receives<Discord>`, whose `route` method returns a `Route`, or `None` to skip Discord for that notifiable.
+A Discord message goes to one Discord channel through a webhook, or as the bot to a channel or to a user's direct messages. A notifiable, such as a `Team` or a `User`, says where its messages go by implementing `Receives<Discord>`, whose `route` method returns a `Route`, or `None` to skip Discord for that notifiable.
 
 When `route` returns `None`, the send skips Discord for that notifiable without an error, and the notification's other channels still go out. A notifiable needs `Receives<Discord>` for every notification it receives that has a `#[via(Discord)]` method; without it, the send doesn't compile. `route` can't fail or wait, so load what it needs onto the notifiable before you send.
 
@@ -21,6 +22,7 @@ When `route` returns `None`, the send skips Discord for that notifiable without 
 | --- | --- | --- |
 | `Route::webhook(url)` | To the channel of this incoming webhook | The webhook URL |
 | `Route::channel(id)` | To this channel, as the bot | `DISCORD_BOT_TOKEN`, and the bot in the channel's server |
+| `Route::user(id)` | To this user's direct messages, as the bot | `DISCORD_BOT_TOKEN`, and a user who accepts the bot's direct messages |
 | `Route::configured()` | To the webhook in `DISCORD_WEBHOOK_URL` | `DISCORD_WEBHOOK_URL` |
 
 A `Route` serializes so that queued messages can store it. Its `Debug` output prints `[redacted]` in place of a webhook URL.
@@ -90,6 +92,32 @@ The bot must be a member of the channel's server, with permission to view the ch
 
 Discord's IDs exceed JavaScript's safe integer range, so keep them as strings in JSON you send to a browser, and parse them into `u64` on the server.
 
+<a name="direct-messages"></a>
+### Direct messages
+
+A user route sends the message to a Discord user's direct messages, as the bot in `DISCORD_BOT_TOKEN`. Store the user's Discord ID, which your application gets when the user signs in with Discord (see the framework's `social-login.md` guide), or which the user copies in Discord with developer mode turned on:
+
+```rust
+use laravel::notification::Receives;
+use laravel_discord_channel::{Discord, Route};
+
+pub struct User {
+    pub discord_user_id: Option<u64>,
+}
+
+impl Receives<Discord> for User {
+    fn route(&self) -> Option<Route> {
+        self.discord_user_id.map(Route::user)
+    }
+}
+```
+
+Each send makes two requests. The first opens the bot's direct message channel with the user. Discord creates that channel the first time and returns the same channel after that. The second posts the message to it, exactly as a [channel route](#channels) does. The channel doesn't remember the direct message channel between sends, so it never posts to a stale one, and it needs no cache store.
+
+Discord refuses the message when the user shares no server with the bot, turned off direct messages from that server's members, or blocked the bot. The send then fails with `DiscordError::Rejected` and code `50007`, `Cannot send messages to this user`. See [Refusals from Discord](errors.md#refusals-from-discord). Without `DISCORD_BOT_TOKEN`, a user route fails with `DiscordError::MissingBotToken`, and a user ID of `0` fails with `DiscordError::InvalidUserId`.
+
+Discord asks bots to open direct messages in response to something the user did, and may rate limit or block a bot that opens many of them quickly. To announce something to many users, post to a channel instead.
+
 <a name="the-configured-webhook"></a>
 ### The configured webhook
 
@@ -113,6 +141,6 @@ The route reads the variable when the message is sent, not when it's built, so a
 <a name="queued-messages"></a>
 ## Queued messages
 
-When you queue a notification, each job stores its route and message as JSON in the queue's payload, so the worker can send them later. A webhook route stores the webhook's URL, token included, in the payload. Treat your queue's storage, such as the `jobs` and `failed_jobs` tables or Redis, as holding secrets when you use webhook routes. Channel routes store only the channel ID, and `Route::configured()` stores nothing but its kind.
+When you queue a notification, each job stores its route and message as JSON in the queue's payload, so the worker can send them later. A webhook route stores the webhook's URL, token included, in the payload. Treat your queue's storage, such as the `jobs` and `failed_jobs` tables or Redis, as holding secrets when you use webhook routes. Channel routes store only the channel ID, user routes only the user ID, and `Route::configured()` stores nothing but its kind.
 
 The channel's queued jobs are named `laravel-discord-channel.send.v1`. The name doesn't change when the crate's modules move, so jobs already in the queue keep running after you upgrade.

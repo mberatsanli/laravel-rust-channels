@@ -1,14 +1,21 @@
+use std::time::Duration;
+
 use laravel::notification;
+use twilight_http::Client;
 use twilight_http::api_error::ApiError;
 use twilight_http::error::ErrorType;
 use twilight_model::channel::message::embed::{
     Embed as TwilightEmbed, EmbedAuthor, EmbedField, EmbedFooter, EmbedImage, EmbedThumbnail,
 };
 use twilight_model::id::Id;
+use twilight_model::id::marker::{ChannelMarker, UserMarker};
 
 use crate::provider::DiscordClient;
 use crate::route::Destination;
 use crate::{DiscordError, DiscordMessage, Embed, Route, WebhookUrl};
+
+/// twilight's request timeout ends when the reply's headers arrive, before its body is read.
+const REPLY_BODY_DEADLINE: Duration = Duration::from_secs(10);
 
 /// The Discord notification channel.
 ///
@@ -42,7 +49,17 @@ impl Discord {
             .collect();
 
         match route.0 {
-            Destination::Channel { id } => create_message(&client, id, &message, &embeds).await,
+            Destination::Channel { id } => {
+                let bot = client.bot()?;
+                let channel = Id::new_checked(id).ok_or(DiscordError::InvalidChannelId)?;
+                create_message(bot, channel, &message, &embeds).await
+            }
+            Destination::User { id } => {
+                let bot = client.bot()?;
+                let user = Id::new_checked(id).ok_or(DiscordError::InvalidUserId)?;
+                let channel = open_direct_message(bot, user).await?;
+                create_message(bot, channel, &message, &embeds).await
+            }
             Destination::Webhook { url } => execute_webhook(&client, &url, &message, &embeds).await,
             Destination::Configured => {
                 let url = client.webhook_url.as_ref().ok_or(DiscordError::MissingWebhookUrl)?;
@@ -57,17 +74,12 @@ impl Discord {
 }
 
 async fn create_message(
-    client: &DiscordClient,
-    channel_id: u64,
+    bot: &Client,
+    channel: Id<ChannelMarker>,
     message: &DiscordMessage,
     embeds: &[TwilightEmbed],
 ) -> laravel::Result<()> {
-    if !client.has_token {
-        return Err(DiscordError::MissingBotToken.into());
-    }
-    let channel_id = Id::new_checked(channel_id).ok_or(DiscordError::InvalidChannelId)?;
-
-    let mut request = client.http.create_message(channel_id).embeds(embeds).tts(message.tts);
+    let mut request = bot.create_message(channel).embeds(embeds).tts(message.tts);
     if let Some(content) = &message.content {
         request = request.content(content);
     }
@@ -75,6 +87,16 @@ async fn create_message(
     request.await.map_err(failed)?;
 
     Ok(())
+}
+
+async fn open_direct_message(bot: &Client, user: Id<UserMarker>) -> Result<Id<ChannelMarker>, DiscordError> {
+    let reply = bot.create_private_channel(user).await.map_err(failed)?;
+    let channel = laravel::task::timeout(REPLY_BODY_DEADLINE, reply.model())
+        .await
+        .map_err(|timed_out| DiscordError::Request(timed_out.into()))?
+        .map_err(|unreadable| DiscordError::Request(Box::new(unreadable)))?;
+
+    Ok(channel.id)
 }
 
 async fn execute_webhook(

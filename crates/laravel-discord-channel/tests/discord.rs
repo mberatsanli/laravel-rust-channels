@@ -14,7 +14,7 @@ use laravel_discord_channel::{
     BotToken, Discord, DiscordConfig, DiscordError, DiscordMessage, DiscordServiceProvider, Embed, Route, WebhookUrl,
 };
 use serde_json::{Value, json};
-use wiremock::matchers::method;
+use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 struct Team {
@@ -170,6 +170,113 @@ async fn a_channel_route_posts_as_the_bot() {
     assert_eq!(sent[0].path, "/api/v10/channels/987/messages");
     assert_eq!(sent[0].authorization.as_deref(), Some("Bot bot-secret"));
     assert_eq!(sent[0].body, json!({ "content": "Ping", "embeds": [], "tts": false }));
+}
+
+const OPEN_DIRECT_MESSAGE: &str = "/api/v10/users/@me/channels";
+
+async fn discord_replies_at(server: &MockServer, at: &str, status: u16, body: Value, expected_requests: u64) {
+    Mock::given(method("POST"))
+        .and(path(at))
+        .respond_with(ResponseTemplate::new(status).set_body_json(body))
+        .expect(expected_requests)
+        .mount(server)
+        .await;
+}
+
+fn direct_message_channel(id: &str) -> Value {
+    json!({
+        "id": id,
+        "type": 1,
+        "last_message_id": null,
+        "recipients": [{ "id": "42", "username": "taylor", "discriminator": "0", "avatar": null }],
+    })
+}
+
+async fn send_as_the_bot(server: &MockServer, route: Route) -> laravel::Result<()> {
+    let app = app_with(server, [("DISCORD_BOT_TOKEN", "bot-secret")]);
+
+    send(app, route, DiscordMessage::new("Ping")).await
+}
+
+#[tokio::test]
+async fn a_user_route_opens_a_direct_message_and_posts_to_it_as_the_bot() {
+    let server = MockServer::start().await;
+    discord_replies_at(&server, OPEN_DIRECT_MESSAGE, 200, direct_message_channel("555"), 1).await;
+    discord_replies_at(&server, "/api/v10/channels/555/messages", 200, json!({ "id": "1" }), 1).await;
+
+    send_as_the_bot(&server, Route::user(42)).await.unwrap();
+
+    let sent = sent(&server).await;
+    assert_eq!(sent[0].path, OPEN_DIRECT_MESSAGE);
+    assert_eq!(sent[0].authorization.as_deref(), Some("Bot bot-secret"));
+    assert_eq!(sent[0].body, json!({ "recipient_id": "42" }));
+    assert_eq!(sent[1].path, "/api/v10/channels/555/messages");
+    assert_eq!(sent[1].authorization.as_deref(), Some("Bot bot-secret"));
+    assert_eq!(sent[1].body, json!({ "content": "Ping", "embeds": [], "tts": false }));
+}
+
+#[tokio::test]
+async fn a_user_who_does_not_accept_direct_messages_from_the_bot_is_rejected_without_revealing_the_token() {
+    let server = MockServer::start().await;
+    discord_replies_at(&server, OPEN_DIRECT_MESSAGE, 200, direct_message_channel("555"), 1).await;
+    discord_replies_at(
+        &server,
+        "/api/v10/channels/555/messages",
+        403,
+        json!({ "message": "Cannot send messages to this user", "code": 50007 }),
+        1,
+    )
+    .await;
+
+    let error = send_as_the_bot(&server, Route::user(42)).await.unwrap_err();
+
+    assert_matches!(
+        discord_error(&error),
+        DiscordError::Rejected {
+            status: 403,
+            code: Some(50007),
+            ..
+        }
+    );
+    let reported = format!("{error:#} {error:?}");
+    assert!(reported.contains("Cannot send messages to this user"), "{reported}");
+    assert!(!reported.contains("bot-secret"), "{reported}");
+}
+
+#[tokio::test]
+async fn a_direct_message_discord_refuses_to_open_is_rejected_and_nothing_is_posted() {
+    let server = MockServer::start().await;
+    discord_replies_at(
+        &server,
+        OPEN_DIRECT_MESSAGE,
+        400,
+        json!({ "message": "Invalid Recipient(s)", "code": 50033 }),
+        1,
+    )
+    .await;
+
+    let error = send_as_the_bot(&server, Route::user(42)).await.unwrap_err();
+
+    assert_matches!(
+        discord_error(&error),
+        DiscordError::Rejected {
+            status: 400,
+            code: Some(50033),
+            ..
+        }
+    );
+    assert_eq!(sent(&server).await.len(), 1);
+}
+
+#[tokio::test]
+async fn an_unreadable_direct_message_reply_is_a_request_error_and_nothing_is_posted() {
+    let server = MockServer::start().await;
+    discord_replies_at(&server, OPEN_DIRECT_MESSAGE, 200, json!({ "message": "ok" }), 1).await;
+
+    let error = send_as_the_bot(&server, Route::user(42)).await.unwrap_err();
+
+    assert_matches!(discord_error(&error), DiscordError::Request(_));
+    assert_eq!(sent(&server).await.len(), 1);
 }
 
 #[tokio::test]
@@ -350,6 +457,28 @@ async fn a_channel_id_of_zero_fails() {
         .unwrap_err();
 
     assert_matches!(discord_error(&error), DiscordError::InvalidChannelId);
+}
+
+#[tokio::test]
+async fn a_user_route_without_a_bot_token_fails() {
+    let server = MockServer::start().await;
+    discord_answers(&server, 200, 0).await;
+
+    let error = send(app(&server), Route::user(42), DiscordMessage::new("Ping"))
+        .await
+        .unwrap_err();
+
+    assert_matches!(discord_error(&error), DiscordError::MissingBotToken);
+}
+
+#[tokio::test]
+async fn a_user_id_of_zero_fails() {
+    let server = MockServer::start().await;
+    discord_answers(&server, 200, 0).await;
+
+    let error = send_as_the_bot(&server, Route::user(0)).await.unwrap_err();
+
+    assert_matches!(discord_error(&error), DiscordError::InvalidUserId);
 }
 
 #[tokio::test]

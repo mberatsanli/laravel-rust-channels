@@ -47,7 +47,7 @@ The channel reads these environment variables into the `DiscordConfig` section. 
 
 | Variable | Field | Means | Default |
 | --- | --- | --- | --- |
-| `DISCORD_BOT_TOKEN` | `bot_token` | The bot token that posts to channel routes | None |
+| `DISCORD_BOT_TOKEN` | `bot_token` | The bot token that posts to channel and user routes | None |
 | `DISCORD_WEBHOOK_URL` | `webhook_url` | The webhook that `Route::configured()` posts to, such as your operations channel | None |
 | `DISCORD_API_PROXY` | `api_proxy` | A host, such as `discord-proxy:3000`, that receives API requests in place of `discord.com` | None |
 | `DISCORD_API_PROXY_HTTP` | `api_proxy_http` | Reach the proxy over plain HTTP rather than HTTPS | `false` |
@@ -67,11 +67,11 @@ The channel builds its client the first time it sends, not at boot, so a missing
 | | Incoming webhook | Bot |
 | --- | --- | --- |
 | Setup | A URL per channel, created in the channel's settings | One application with a bot user, invited to each server |
-| Configuration | The URL, on the route or in `DISCORD_WEBHOOK_URL` | `DISCORD_BOT_TOKEN`, and a channel ID on the route |
+| Configuration | The URL, on the route or in `DISCORD_WEBHOOK_URL` | `DISCORD_BOT_TOKEN`, and a channel or user ID on the route |
 | Posts as | Any name and avatar the message sets | The bot's own name and avatar |
-| Fits | One or a few channels, such as each team pasting its own webhook URL | Many channels in servers where the bot is a member |
+| Fits | One or a few channels, such as each team pasting its own webhook URL | Many channels in servers where the bot is a member, and direct messages to users who share a server with it |
 
-Most applications start with webhooks: they need no bot, and a user can paste a webhook URL into a settings page. A bot fits when your application already manages a Discord bot.
+Most applications start with webhooks: they need no bot, and a user can paste a webhook URL into a settings page. A bot fits when your application already manages a Discord bot, or sends notifications to each user's direct messages, which a webhook can't do.
 
 <a name="creating-a-webhook"></a>
 ### Creating a webhook
@@ -81,7 +81,7 @@ In Discord, open the channel's settings, choose *Integrations*, then *Webhooks*,
 <a name="creating-a-bot"></a>
 ### Creating a bot
 
-Create an application in the Discord Developer Portal, add a bot to it, and copy the bot's token into `DISCORD_BOT_TOKEN`. Invite the bot to each server with the *View Channels*, *Send Messages*, and *Embed Links* permissions. With Discord's developer mode turned on, right-click a channel and choose *Copy Channel ID* to get the ID a [channel route](routing.md#channels) needs.
+Create an application in the Discord Developer Portal, add a bot to it, and copy the bot's token into `DISCORD_BOT_TOKEN`. Invite the bot to each server with the *View Channels*, *Send Messages*, and *Embed Links* permissions. With Discord's developer mode turned on, right-click a channel and choose *Copy Channel ID* to get the ID a [channel route](routing.md#channels) needs, or a user and *Copy User ID* for a [user route](routing.md#direct-messages).
 
 <a name="sending-through-a-proxy"></a>
 ### Sending through a proxy

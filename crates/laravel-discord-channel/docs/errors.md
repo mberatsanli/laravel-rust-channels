@@ -40,13 +40,14 @@ fn is_misconfigured(error: &laravel::Error) -> bool {
 
 | Variant | When | Sending again | What to do |
 | --- | --- | --- | --- |
-| `MissingBotToken` | A [channel route](routing.md#channels) was sent without `DISCORD_BOT_TOKEN` | Fails until you configure a token | Set the variable, or use a webhook route |
+| `MissingBotToken` | A [channel](routing.md#channels) or [user](routing.md#direct-messages) route was sent without `DISCORD_BOT_TOKEN` | Fails until you configure a token | Set the variable, or use a webhook route |
 | `MissingWebhookUrl` | `Route::configured()` was sent without `DISCORD_WEBHOOK_URL` | Fails until you configure the URL | Set the variable |
 | `InvalidWebhookUrl` | A webhook URL doesn't end in `/webhooks/<id>/<token>` with a non-zero numeric ID | Fails the same way | Fix the stored URL. [Check it when it's saved](routing.md#webhooks) |
 | `InvalidChannelId` | A channel route's ID is `0`, which Discord never assigns | Fails the same way | Fix the stored ID |
+| `InvalidUserId` | A user route's ID is `0`, which Discord never assigns | Fails the same way | Fix the stored ID |
 | `InvalidMessage { problems }` | The message breaks a [limit](sending.md#limits-checked-before-sending). Nothing was sent | Fails the same way | Fix the message. `problems` lists each problem |
 | `Rejected { status, code, source }` | Discord refused the message with a `4xx` status other than `408`, `409`, and `429`. `code` is Discord's JSON error code, when its reply has one | Fails the same way | See [Refusals from Discord](#refusals-from-discord) |
-| `Request(source)` | Discord couldn't be reached in 10 seconds, or answered with a server error | May succeed | Retry later. A [queued delivery](#queued-deliveries) retries on its own. `{error:#}` prints the source's message |
+| `Request(source)` | Discord couldn't be reached in 10 seconds, answered with a server error, or sent a direct message channel that couldn't be read in 10 seconds | May succeed | Retry later. A [queued delivery](#queued-deliveries) retries on its own. `{error:#}` prints the source's message |
 
 The Discord client waits out Discord's rate limits and sends again on its own, so a `429` never reaches your code.
 
@@ -61,11 +62,14 @@ The Discord client waits out Discord's rate limits and sends again on its own, s
 | `404` | `10003` | `Unknown Channel` | The channel was deleted, or the ID is wrong |
 | `403` | `50001` | `Missing Access` | The bot can't see the channel, or isn't in its server |
 | `403` | `50013` | `Missing Permissions` | The bot can see the channel but can't send messages or embed links there |
+| `403` | `50007` | `Cannot send messages to this user` | A [user route](routing.md#direct-messages)'s user shares no server with the bot, doesn't accept direct messages from that server's members, or blocked the bot |
 | `400` | `50035` | `Invalid Form Body` | Discord rejected a field, such as an image URL that isn't `http` or `https` |
 
-A `401` means `DISCORD_BOT_TOKEN` is wrong or was revoked. After one, the shared client stops making bot requests: every later channel-route message fails with `Rejected { status: 401, code: None, .. }` and the message `token in use is invalid, expired, or is revoked`, without reaching Discord, until the application and its queue workers restart with a valid token. Webhook routes don't use the token and keep working.
+A user route makes two requests, and Discord can refuse either: opening the direct message channel, or posting to it. Both fail with `Rejected`, and when opening fails, nothing is posted.
 
-A deleted webhook or channel stays deleted. When a send fails with `Unknown Webhook` or `Unknown Channel` for a route a user configured, clear the stored URL or ID and tell the user, so later notifications skip Discord for them instead of failing.
+A `401` means `DISCORD_BOT_TOKEN` is wrong or was revoked. After one, the shared client stops making bot requests: every later channel-route or user-route message fails with `Rejected { status: 401, code: None, .. }` and the message `token in use is invalid, expired, or is revoked`, without reaching Discord, until the application and its queue workers restart with a valid token. Webhook routes don't use the token and keep working.
+
+A deleted webhook or channel stays deleted. When a send fails with `Unknown Webhook` or `Unknown Channel` for a route a user configured, clear the stored URL or ID and tell the user, so later notifications skip Discord for them instead of failing. Code `50007` lasts until the user changes their privacy settings or shares a server with the bot again, so turn off Discord notifications for that user and let them turn the setting back on.
 
 <a name="queued-deliveries"></a>
 ## Queued deliveries

@@ -26,7 +26,7 @@ Application::configure().with_providers(|providers| {
 });
 ```
 
-Webhook routes need no configuration. Set `DISCORD_BOT_TOKEN` to post to channels as a bot, and `DISCORD_WEBHOOK_URL` for `Route::configured()`.
+Webhook routes need no configuration. Set `DISCORD_BOT_TOKEN` to post as a bot to channels or to users' direct messages, and `DISCORD_WEBHOOK_URL` for `Route::configured()`.
 
 ## Example
 
@@ -62,7 +62,7 @@ impl InvoicePaid {
 }
 ```
 
-`Route::channel(id)` posts as the bot, and `Route::configured()` posts to `DISCORD_WEBHOOK_URL`. Before anything is sent, the channel rejects messages Discord would refuse, such as content over 2,000 characters or more than 10 embeds, with [`DiscordError::InvalidMessage`]. Neither the bot token nor a webhook's URL ever appears in `Debug` output or in errors.
+`Route::channel(id)` posts to a channel as the bot, `Route::user(id)` sends the user a direct message as the bot, and `Route::configured()` posts to `DISCORD_WEBHOOK_URL`. Before anything is sent, the channel rejects messages Discord would refuse, such as content over 2,000 characters or more than 10 embeds, with [`DiscordError::InvalidMessage`]. Neither the bot token nor a webhook's URL ever appears in `Debug` output or in errors.
 
 ## Documentation
 
@@ -70,7 +70,7 @@ The guides cover every option, error, and limit. They ship inside the crate, in 
 
 - [Installation and Configuration](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-discord-channel/docs/installation.md): variables, webhooks or a bot, and the API proxy.
 - [Writing Messages](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-discord-channel/docs/sending.md): every message and embed option, mentions, and the limits.
-- [Routing Notifications](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-discord-channel/docs/routing.md): webhook, channel, and configured routes.
+- [Routing Notifications](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-discord-channel/docs/routing.md): webhook, channel, direct message, and configured routes.
 - [Failures and Errors](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-discord-channel/docs/errors.md): each error, Discord's refusals, and queued retries.
 - [Testing](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-discord-channel/docs/testing.md): the notification fake and a mock Discord API.
 

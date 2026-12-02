@@ -28,7 +28,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Section)]
 #[non_exhaustive]
 pub struct DiscordConfig {
-    /// The bot token that posts to [channel routes](crate::Route::channel).
+    /// The bot token that posts to [channel](crate::Route::channel) and
+    /// [user](crate::Route::user) routes.
     #[env("DISCORD_BOT_TOKEN")]
     pub bot_token: Option<BotToken>,
 
