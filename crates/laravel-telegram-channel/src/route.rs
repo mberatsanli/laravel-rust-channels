@@ -53,10 +53,10 @@ impl Route {
         self
     }
 
-    pub(crate) fn recipient(&self) -> Recipient {
-        match &self.chat {
-            Chat::Id(id) => Recipient::Id(ChatId(*id)),
-            Chat::Username(username) => Recipient::ChannelUsername(username.clone()),
+    pub(crate) fn into_recipient(self) -> Recipient {
+        match self.chat {
+            Chat::Id(id) => Recipient::Id(ChatId(id)),
+            Chat::Username(username) => Recipient::ChannelUsername(username),
         }
     }
 

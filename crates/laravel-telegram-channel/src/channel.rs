@@ -33,7 +33,12 @@ pub struct Telegram;
 impl Telegram {
     async fn send(route: Route, message: TelegramMessage) -> laravel::Result<()> {
         let bot = laravel::resolve::<Bots>().await?.bot(route.bot_token())?;
-        let mut request = bot.send_message(route.recipient(), message.text.clone());
+        let keyboard = message
+            .keyboard_markup()
+            .map_err(|problem| TelegramError::InvalidMessage {
+                problems: vec![problem],
+            })?;
+        let mut request = bot.send_message(route.into_recipient(), message.text);
         if message.silent {
             request = request.disable_notification(true);
         }
@@ -46,12 +51,7 @@ impl Telegram {
                 ParseMode::MarkdownV2 => TeloxideParseMode::MarkdownV2,
             });
         }
-        if let Some(keyboard) = message
-            .keyboard_markup()
-            .map_err(|problem| TelegramError::InvalidMessage {
-                problems: vec![problem],
-            })?
-        {
+        if let Some(keyboard) = keyboard {
             request = request.reply_markup(keyboard);
         }
         if !message.link_preview {

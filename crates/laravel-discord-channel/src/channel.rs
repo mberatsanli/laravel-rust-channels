@@ -32,14 +32,19 @@ pub struct Discord;
 
 #[notification::channel(name = "laravel-discord-channel.send.v1")]
 impl Discord {
-    async fn send(route: Route, message: DiscordMessage) -> laravel::Result<()> {
+    async fn send(route: Route, mut message: DiscordMessage) -> laravel::Result<()> {
         let client = laravel::resolve::<DiscordClient>().await?;
+        let embeds: Vec<TwilightEmbed> = std::mem::take(&mut message.embeds)
+            .into_iter()
+            .map(Embed::into_twilight)
+            .collect();
+
         match route.0 {
-            Destination::Channel { id } => create_message(&client, id, &message).await,
-            Destination::Webhook { url } => execute_webhook(&client, &url, &message).await,
+            Destination::Channel { id } => create_message(&client, id, &message, &embeds).await,
+            Destination::Webhook { url } => execute_webhook(&client, &url, &message, &embeds).await,
             Destination::Configured => {
                 let url = client.webhook_url.as_ref().ok_or(DiscordError::MissingWebhookUrl)?;
-                execute_webhook(&client, url, &message).await
+                execute_webhook(&client, url, &message, &embeds).await
             }
         }
     }
@@ -49,14 +54,18 @@ impl Discord {
     }
 }
 
-async fn create_message(client: &DiscordClient, channel_id: u64, message: &DiscordMessage) -> laravel::Result<()> {
+async fn create_message(
+    client: &DiscordClient,
+    channel_id: u64,
+    message: &DiscordMessage,
+    embeds: &[TwilightEmbed],
+) -> laravel::Result<()> {
     if !client.has_token {
         return Err(DiscordError::MissingBotToken.into());
     }
     let channel_id = Id::new_checked(channel_id).ok_or(DiscordError::InvalidChannelId)?;
-    let embeds = message.twilight_embeds();
 
-    let mut request = client.http.create_message(channel_id).embeds(&embeds).tts(message.tts);
+    let mut request = client.http.create_message(channel_id).embeds(embeds).tts(message.tts);
     if let Some(content) = &message.content {
         request = request.content(content);
     }
@@ -66,13 +75,17 @@ async fn create_message(client: &DiscordClient, channel_id: u64, message: &Disco
     Ok(())
 }
 
-async fn execute_webhook(client: &DiscordClient, url: &WebhookUrl, message: &DiscordMessage) -> laravel::Result<()> {
+async fn execute_webhook(
+    client: &DiscordClient,
+    url: &WebhookUrl,
+    message: &DiscordMessage,
+    embeds: &[TwilightEmbed],
+) -> laravel::Result<()> {
     let (id, token) = url
         .parts()
         .and_then(|(id, token)| Some((Id::new_checked(id)?, token)))
         .ok_or(DiscordError::InvalidWebhookUrl)?;
-    let embeds = message.twilight_embeds();
-    let mut request = client.http.execute_webhook(id, token).embeds(&embeds).tts(message.tts);
+    let mut request = client.http.execute_webhook(id, token).embeds(embeds).tts(message.tts);
     if let Some(content) = &message.content {
         request = request.content(content);
     }
@@ -92,39 +105,33 @@ fn failed(error: twilight_http::Error) -> DiscordError {
     DiscordError::Request(Box::new(error))
 }
 
-impl DiscordMessage {
-    fn twilight_embeds(&self) -> Vec<TwilightEmbed> {
-        self.embeds.iter().map(Embed::to_twilight).collect()
-    }
-}
-
 impl Embed {
-    fn to_twilight(&self) -> TwilightEmbed {
+    fn into_twilight(self) -> TwilightEmbed {
         TwilightEmbed {
-            author: self.author.clone().map(|name| EmbedAuthor {
+            author: self.author.map(|name| EmbedAuthor {
                 icon_url: None,
                 name,
                 proxy_icon_url: None,
                 url: None,
             }),
             color: self.color,
-            description: self.description.clone(),
+            description: self.description,
             fields: self
                 .fields
-                .iter()
+                .into_iter()
                 .map(|field| EmbedField {
                     inline: field.inline,
-                    name: field.name.clone(),
-                    value: field.value.clone(),
+                    name: field.name,
+                    value: field.value,
                 })
                 .collect(),
             flags: None,
-            footer: self.footer.clone().map(|text| EmbedFooter {
+            footer: self.footer.map(|text| EmbedFooter {
                 icon_url: None,
                 proxy_icon_url: None,
                 text,
             }),
-            image: self.image_url.clone().map(|url| EmbedImage {
+            image: self.image_url.map(|url| EmbedImage {
                 height: None,
                 proxy_url: None,
                 url,
@@ -136,15 +143,15 @@ impl Embed {
             }),
             kind: "rich".to_owned(),
             provider: None,
-            thumbnail: self.thumbnail_url.clone().map(|url| EmbedThumbnail {
+            thumbnail: self.thumbnail_url.map(|url| EmbedThumbnail {
                 height: None,
                 proxy_url: None,
                 url,
                 width: None,
             }),
             timestamp: None,
-            title: self.title.clone(),
-            url: self.url.clone(),
+            title: self.title,
+            url: self.url,
             video: None,
         }
     }
