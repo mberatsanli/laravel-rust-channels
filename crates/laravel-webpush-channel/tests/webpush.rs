@@ -498,16 +498,39 @@ async fn an_endpoint_that_is_not_an_http_url_fails_to_encrypt() {
     let browser = Browser::at("https://push.example.com/push/browser-1".to_owned());
     let keys = serde_json::to_value(&browser.subscription).unwrap()["keys"].clone();
 
-    for endpoint in ["push/browser-1", "mailto:push@example.com"] {
+    for endpoint in [
+        "push/browser-1",
+        "mailto:push@example.com",
+        "ftp://push.example.com/push/browser-1",
+        "wss://push.example.com/push/browser-1",
+    ] {
         let subscription: Subscription = serde_json::from_value(json!({ "endpoint": endpoint, "keys": keys })).unwrap();
 
         let error = send(app(&Vapid::generate()), &subscription, WebPushMessage::new("Hi"))
             .await
             .unwrap_err();
 
-        assert_matches!(web_push_error(&error), WebPushError::Encryption(_));
+        assert_matches!(web_push_error(&error), WebPushError::Encryption(_), "{endpoint}");
         assert!(!format!("{error:#} {error:?}").contains("browser-1"), "{error:?}");
     }
+}
+
+#[tokio::test]
+async fn an_endpoint_with_another_scheme_names_the_schemes_the_channel_accepts() {
+    let browser = Browser::at("ftp://push.example.com/push/browser-1".to_owned());
+
+    let error = send(
+        app(&Vapid::generate()),
+        &browser.subscription,
+        WebPushMessage::new("Hi"),
+    )
+    .await
+    .unwrap_err();
+
+    assert!(
+        format!("{error:#}").contains("the endpoint isn't an `http` or `https` URL"),
+        "{error:#}"
+    );
 }
 
 #[tokio::test]

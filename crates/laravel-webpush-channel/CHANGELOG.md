@@ -4,7 +4,11 @@ Notable changes to `laravel-webpush-channel`. A `0.y.z` release bumps `y` for a 
 
 ## 0.1.1 (unreleased)
 
-Documentation only. The API and behavior are the same as in 0.1.0.
+The API is the same as in 0.1.0. One behavior changed:
+
+- A subscription whose endpoint isn't an `http` or `https` URL, such as `ftp://` or `wss://`, now fails with `WebPushError::Encryption` before anything is sent, as that error's message always said. It used to fail with `WebPushError::Unreachable`, which says a later attempt may succeed, although the framework's HTTP client can't post to such an endpoint at all.
+
+The rest is documentation:
 
 - Guides in `docs/`, shipped in the crate so they match the installed version: installation and configuration, writing messages, routing notifications, subscriptions and the service worker, failures and errors, and testing. Their Rust examples compile as doctests.
 - An Agent Skill in `skills/laravel-webpush-channel/`, also shipped in the crate, that points coding agents at the installed guides with `scripts/docs-path.sh`. Install it with `npx skills add sanlilab/laravel-rust-channels --skill laravel-webpush-channel`.

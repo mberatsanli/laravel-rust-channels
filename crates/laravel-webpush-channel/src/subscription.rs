@@ -59,12 +59,14 @@ impl Subscription {
 
     /// The endpoint's origin, which a VAPID token names as its audience.
     pub(crate) fn origin(&self) -> Result<String, WebPushError> {
-        let origin = Url::parse(&self.endpoint).map_err(WebPushError::encryption)?.origin();
-        if !origin.is_tuple() {
+        let endpoint = Url::parse(&self.endpoint).map_err(WebPushError::encryption)?;
+        // The framework's HTTP client can't post to another scheme, so an `ftp:` or `wss:`
+        // endpoint would otherwise fail as `Unreachable`, as if a later attempt could succeed...
+        if !matches!(endpoint.scheme(), "http" | "https") {
             return Err(WebPushError::encryption(MalformedSubscription::Endpoint));
         }
 
-        Ok(origin.unicode_serialization())
+        Ok(endpoint.origin().unicode_serialization())
     }
 
     /// The keys to encrypt messages for this subscription with.
