@@ -1,0 +1,43 @@
+# laravel-rust-channels
+
+Community notification channels for Laravel for Rust (`laravel-rust`, pinned 0.1.x). A Cargo workspace; every crate under `crates/` is published on its own and wraps a popular Rust client crate instead of reimplementing the provider API.
+
+- `crates/laravel-telegram-channel` (`teloxide-core`)
+- `crates/laravel-discord-channel` (`serenity` or `twilight-http`)
+- `crates/laravel-fcm-channel` (`gcp_auth` + FCM HTTP v1)
+- `crates/laravel-webpush-channel` (`web-push`)
+
+## Read before writing code
+
+- Framework docs for the installed version: `~/.cargo/registry/src/index.crates.io-*/laravel-rust-<version>/docs/`. Start with `packages.md`, `notifications.md` (Package channels), `slack.md`, `configuration.md`, `queues.md`, `testing.md`. Never guess APIs from PHP Laravel or other Rust frameworks.
+- Skills in `.agents/skills/`: `writing-laravel-rust-apps`, `queues-and-workflows`, `testing-laravel-rust-apps` (framework), and `rust-best-practices`, `rust-patterns`, `rust-async-patterns`, `rust-testing` (Rust). Load the relevant ones before each area.
+
+## Shape: it should feel like a first-party Laravel package
+
+- One service provider per crate; configuration through env-backed `#[derive(Section)]` structs with sensible defaults.
+- Each channel reads like the framework's own Slack channel: a `#[notification::channel]`, a typed message builder, a route type for the notifiable, and a `check` hook that rejects messages the provider would refuse.
+- Small, expressive public API with domain names. Hide internals behind `pub(crate)`; do not leak the wrapped crate's types unless that is the point (e.g. an escape hatch).
+- Match the framework's own style: read sibling framework crates (e.g. `laravel-rust-http`, `laravel-rust-notifications`) and copy their conventions for errors, builders, testing fakes, and docs.
+
+## Rust standards (Rust 2024 edition, stable toolchain, December 2026)
+
+- Idiomatic, direct code: short cohesive functions, shallow modules by domain, no speculative traits, repositories, or wrapper layers.
+- Errors: `thiserror` enums at crate boundaries, map into `laravel::Error`; no `unwrap`/`expect` outside tests; no panics on user input.
+- Types encode rules: newtypes for secrets and IDs, enums for states, `#[non_exhaustive]` on public enums/structs that may grow.
+- Security: never log tokens, keys or webhook URLs; redact them in `Debug`.
+- Async: tokio only, no blocking in async paths (`spawn_blocking` for CPU-heavy work).
+- Dependencies: popular, actively maintained crates only; exact versions at least two weeks old; shared in `[workspace.dependencies]`; minimal feature sets.
+- Comments only for a non-obvious *why*. Public items get rustdoc with a short example.
+- Lints: `[workspace.lints]` with `rust.unsafe_code = "forbid"`, `clippy.pedantic = "warn"` (allow noisy ones deliberately), `clippy.unwrap_used = "deny"`.
+
+## Tests
+
+- Assert the exact request each channel sends against a local mock server (`wiremock`), and that `check` rejects invalid messages. Use the framework's notification fakes for app-level tests. Test behavior, not internals. No network calls.
+
+## Checks (all must pass)
+
+`cargo fmt --check` · `cargo clippy --workspace --all-targets --all-features -- -D warnings` · `cargo test --workspace --all-features` · `cargo doc --workspace --no-deps` without warnings.
+
+## Git
+
+Small logical commits. No attribution trailers. Never push or publish; the maintainer does.
