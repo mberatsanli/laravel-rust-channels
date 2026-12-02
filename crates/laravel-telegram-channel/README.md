@@ -26,14 +26,9 @@ Application::configure().with_providers(|providers| {
 });
 ```
 
-## Configuration
+Then set `TELEGRAM_BOT_TOKEN` to the token `@BotFather` gave your bot.
 
-| Variable | Means | Default |
-| --- | --- | --- |
-| `TELEGRAM_BOT_TOKEN` | The bot token from `BotFather` | None |
-| `TELEGRAM_API_URL` | The Bot API's base URL, such as a self-hosted Bot API server | `https://api.telegram.org` |
-
-## Sending
+## Example
 
 A notifiable returns the chat it receives messages in, and a notification builds the message with a `#[via(Telegram)]` method:
 
@@ -62,47 +57,30 @@ impl DeployFinished {
     fn telegram(&self, _user: &User) -> TelegramMessage {
         TelegramMessage::new(format!("<b>Deploy #{}</b> finished.", self.deploy_id))
             .html()
-            .buttons([
-                Button::url("Open", format!("https://example.com/deploys/{}", self.deploy_id)),
-                Button::callback("Roll back", format!("rollback:{}", self.deploy_id)),
-            ])
+            .buttons([Button::url("Open", format!("https://example.com/deploys/{}", self.deploy_id))])
             .silent()
     }
 }
 ```
 
-`Route::username("@acme_status")` posts to a public channel, and `Route::chat(id).token("123:other")` sends as another bot. A `#[via(Telegram)]` method may also return a `String` for a plain-text message.
+Before anything is sent, the channel rejects messages Telegram would refuse, such as text over 4,096 characters or callback data over 64 bytes, with [`TelegramError::InvalidMessage`]. The bot token never appears in `Debug` output or in errors.
 
-Before anything is sent, the channel rejects text that is empty or longer than 4,096 characters, callback data outside 1 to 64 bytes, and button URLs that don't parse, with [`TelegramError::InvalidMessage`]. The bot token never appears in `Debug` output or in errors.
+## Documentation
 
-## Testing
+The guides cover every option, error, and limit. They ship inside the crate, in its `docs/` directory, so the copy in your Cargo registry matches the version in your `Cargo.lock`.
 
-The framework's notification fake records the message instead of sending it:
+- [Installation and Configuration](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-telegram-channel/docs/installation.md): variables, creating a bot, and a self-hosted Bot API server.
+- [Writing Messages](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-telegram-channel/docs/sending.md): every message option, HTML and MarkdownV2 with escaping, inline keyboards, and the limits.
+- [Routing Notifications](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-telegram-channel/docs/routing.md): chat IDs, usernames, per-route bot tokens, and finding a chat ID.
+- [Failures and Errors](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-telegram-channel/docs/errors.md): each error, Telegram's refusals, and queued retries.
+- [Testing](https://github.com/sanlilab/laravel-rust-channels/blob/main/crates/laravel-telegram-channel/docs/testing.md): the notification fake and a mock Bot API.
 
-```rust
-# use laravel::notification;
-# use laravel::notification::Receives;
-# use laravel_telegram_channel::{Route, Telegram, TelegramMessage};
-# pub struct User { pub telegram_chat_id: Option<i64> }
-# impl Receives<Telegram> for User {
-#     fn route(&self) -> Option<Route> { self.telegram_chat_id.map(Route::chat) }
-# }
-# pub struct DeployFinished { pub deploy_id: i64 }
-# #[notification]
-# impl DeployFinished {
-#     #[via(Telegram)]
-#     fn telegram(&self, _user: &User) -> TelegramMessage { TelegramMessage::new("Deploy #42 finished.") }
-# }
-async fn finishing_a_deploy_notifies_the_user(user: &User) -> laravel::Result<()> {
-    let notifications = notification::fake();
+## Agent skill
 
-    notification::to(user).send(DeployFinished { deploy_id: 42 }).await?;
+The crate also ships an [Agent Skill](https://agentskills.io) that points coding agents at the guides for your installed version and lists the rules they most often get wrong. Install it into your application with:
 
-    notifications.assert_sent_to_where::<DeployFinished>(user, |sent| {
-        sent.message::<Telegram>().is_some_and(|message| message.text.contains("#42"))
-    });
-    Ok(())
-}
+```shell
+npx skills add sanlilab/laravel-rust-channels --skill laravel-telegram-channel
 ```
 
 ## License
